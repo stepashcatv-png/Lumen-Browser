@@ -1,0 +1,981 @@
+<!doctype html>
+<html lang="ru">
+  <meta charset="utf-8" />
+  <meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; form-action 'none'; base-uri 'none'"
+  />
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    html {
+      color-scheme: dark;
+      font:
+        14px "Segoe UI Variable",
+        Segoe UI,
+        sans-serif;
+      color: #eef4f3;
+      background: #11171c;
+      user-select: none;
+    }
+    body {
+      margin: 0;
+      overflow: hidden;
+    }
+    button,
+    input,
+    select {
+      font: inherit;
+      color: inherit;
+      background: none;
+      border: 0;
+    }
+    button,
+    select {
+      cursor: pointer;
+    }
+    button {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex: none;
+      gap: 7px;
+      border-radius: 8px;
+      padding: 0 8px;
+      height: 34px;
+    }
+    button:hover,
+    .close:hover {
+      background: #ffffff14;
+    }
+    button:disabled {
+      opacity: 0.36;
+      cursor: default;
+    }
+    button:focus-visible,
+    select:focus-visible {
+      outline: 2px solid #85e1c0;
+    }
+    svg {
+      width: 18px;
+      height: 18px;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 1.75;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      flex: none;
+    }
+    header {
+      height: 42px;
+      padding: 6px 12px 0;
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      background: #101519;
+    }
+    #tabs {
+      display: flex;
+      overflow: auto;
+      scrollbar-width: none;
+      gap: 3px;
+    }
+    #tabs button {
+      border-radius: 10px 10px 0 0;
+      height: 36px;
+      width: 188px;
+      min-width: 110px;
+      flex-shrink: 1;
+      justify-content: start;
+      padding: 0 8px 0 12px;
+      font-size: 12.5px;
+      color: #b5c3c6;
+    }
+    #tabs button.on {
+      background: #252e34;
+      color: white;
+    }
+    #tabs .asleep {
+      color: #93a6af;
+    }
+    #tabs .label {
+      flex: 1;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      text-align: left;
+      unicode-bidi: plaintext;
+    }
+    .close {
+      display: grid;
+      place-items: center;
+      flex: none;
+      width: 21px;
+      height: 21px;
+      border-radius: 6px;
+    }
+    .close svg,
+    #tabs svg {
+      width: 15px;
+      height: 15px;
+    }
+    .on > svg,
+    .lit {
+      color: #8ce4c1;
+    }
+    .lit#star svg {
+      fill: currentColor;
+    }
+    nav,
+    aside {
+      display: flex;
+      align-items: center;
+      background: #252e34;
+      padding: 0 12px;
+      gap: 3px;
+      height: 52px;
+    }
+    form {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      background: #161c21;
+      border-radius: 12px;
+      padding: 0 5px 0 14px;
+      box-shadow: inset 0 0 0 1px #ffffff0f;
+    }
+    nav form {
+      flex: 1;
+      height: 36px;
+      margin: 0 6px;
+      min-width: 0;
+    }
+    form:focus-within {
+      box-shadow: inset 0 0 0 1.5px #85dcb9;
+    }
+    input {
+      outline: 0;
+      min-width: 0;
+      flex: 1;
+      width: 100%;
+      user-select: text;
+    }
+    input::placeholder {
+      color: #94a3ab;
+    }
+    #status {
+      display: flex;
+      color: #a8b8bc;
+    }
+    #status svg {
+      width: 15px;
+    }
+    #eco {
+      font-size: 13px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    aside {
+      font-size: 13px;
+      gap: 8px;
+      background: #20282e;
+      border-top: 1px solid #ffffff0c;
+    }
+    aside select {
+      background: #11191e;
+      padding: 6px 8px;
+      border-radius: 8px;
+    }
+    #keep {
+      margin-left: auto;
+    }
+    aside button {
+      background: #ffffff08;
+    }
+    #sweep {
+      color: #9eebca;
+    }
+    #notice {
+      position: fixed;
+      right: 13px;
+      top: 8px;
+      max-width: 80%;
+      background: #c9f8df;
+      color: #19382d;
+      border-radius: 9px;
+      padding: 5px 12px;
+      font-size: 13px;
+      pointer-events: none;
+      z-index: 5;
+    }
+    [hidden] {
+      display: none !important;
+    }
+    main {
+      position: relative;
+      isolation: isolate;
+      height: calc(100vh - 94px);
+      overflow: auto;
+      background: #10171d;
+      text-align: center;
+    }
+    body.panel main {
+      height: calc(100vh - 146px);
+    }
+    .sky {
+      position: absolute;
+      inset: 0;
+      z-index: -1;
+      width: 100%;
+      height: 100%;
+      stroke: none;
+      pointer-events: none;
+    }
+    section {
+      width: min(660px, 88%);
+      margin: clamp(35px, 15vh, 185px) auto 54px;
+    }
+    h1 {
+      font-size: 62px;
+      font-weight: 550;
+      letter-spacing: -3px;
+      margin: 0 0 28px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+    }
+    h1 svg {
+      width: 60px;
+      height: 60px;
+      stroke: none;
+    }
+    #search {
+      height: 56px;
+      background: #222e35;
+      box-shadow:
+        0 12px 35px #06101242,
+        inset 0 0 0 1px #bde9e429;
+      border-radius: 19px;
+      padding: 0 10px 0 19px;
+      gap: 13px;
+      font-size: 16px;
+    }
+    #search:focus-within {
+      outline: 1px solid #91e6c6;
+    }
+    #search button {
+      background: #9beaca;
+      color: #142a24;
+      border-radius: 11px;
+      width: 36px;
+      height: 36px;
+    }
+    .links {
+      display: flex;
+      gap: 10px;
+      justify-content: center;
+      margin: 26px auto;
+      flex-wrap: wrap;
+    }
+    .links button {
+      height: 39px;
+      background: #d3fbff0d;
+      border-radius: 12px;
+      padding: 0 14px;
+      font-size: 13px;
+    }
+    .links button:hover {
+      background: #d3fbff21;
+    }
+    .links svg {
+      color: #9beaca;
+    }
+    #marks button {
+      max-width: 210px;
+    }
+    .cut {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    #saved {
+      margin-top: 42px;
+      text-align: left;
+      color: #c7d7da;
+    }
+    #marks {
+      justify-content: start;
+      margin: 12px 0;
+    }
+    #saved strong {
+      font-weight: 550;
+      font-size: 14px;
+    }
+    .hint {
+      color: #9bb3b7;
+      font-size: 13px;
+      margin: 38px 0 0;
+    }
+    kbd {
+      font: inherit;
+      color: #c6d6d9;
+      border: 1px solid #ffffff29;
+      padding: 3px 6px;
+      border-radius: 6px;
+    }
+    @media (max-width: 780px) {
+      #eco span,
+      aside label {
+        display: none;
+      }
+      aside {
+        gap: 4px;
+        padding: 0 6px;
+        font-size: 12px;
+      }
+      nav {
+        gap: 0;
+        padding: 0 6px;
+      }
+      #tabs button {
+        width: 148px;
+      }
+    }
+  </style>
+  <style>
+    #desk {
+      height: calc(100vh - 94px);
+      overflow: auto;
+      background: #11181d;
+      scrollbar-width: thin;
+    }
+    body.panel #desk {
+      height: calc(100vh - 146px);
+    }
+    .rail,
+    article {
+      max-width: 860px;
+      margin: auto;
+      padding: 16px 24px;
+    }
+    .rail,
+    .pref {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .rail {
+      border-bottom: 1px solid #71898e38;
+      gap: 4px;
+      position: sticky;
+      top: 0;
+      background: #11181d;
+      z-index: 1;
+    }
+    .pref {
+      padding: 12px 0;
+      border-bottom: 1px solid #81949828;
+    }
+    .pref > span:first-child,
+    .pref > .entry {
+      flex: 1;
+      min-width: 0;
+    }
+    .pref button,
+    .pref select,
+    .rail .selected {
+      background: #28373f;
+      padding: 6px 13px;
+      border-radius: 8px;
+      min-width: 70px;
+    }
+    .pref button:hover,
+    .rail button:hover {
+      background: #385052;
+    }
+    .pref .enabled {
+      background: #93e5bc;
+      color: #13271e;
+    }
+    .pref .entry {
+      text-align: left;
+      justify-content: start;
+      display: block;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      height: auto;
+    }
+    .desc,
+    small {
+      color: #a7bac3;
+      line-height: 1.55;
+    }
+    small {
+      display: block;
+      font-size: 12px;
+      margin-top: 3px;
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+    h2 {
+      font-size: 30px;
+      font-weight: 600;
+      letter-spacing: -0.6px;
+      margin: 6px 0;
+    }
+    h3 {
+      margin: 28px 0 6px;
+      font-size: 16px;
+      color: #99dfbf;
+    }
+    article {
+      padding-bottom: 44px;
+    }
+    #tabs .group1 {
+      box-shadow: inset 0 3px #68b7ff;
+    }
+    #tabs .group2 {
+      box-shadow: inset 0 3px #ca97f4;
+    }
+    #tabs .group3 {
+      box-shadow: inset 0 3px #efbb6c;
+    }
+    #mode {
+      font-size: 12px;
+      color: #d4beff;
+      padding: 0 6px;
+    }
+    #all {
+      font-size: 12px;
+    }
+    #menuButton.dot {
+      box-shadow: inset 0 3px #93e5bc;
+    }
+    html.light {
+      color-scheme: light;
+      color: #183037;
+      background: #eef5f5;
+    }
+    html.light :is(nav, aside, header, #desk, .rail, main, #tabs button.on, #search) {
+      background: #eef5f5;
+      color: #183037;
+    }
+    html.light :is(form, select, .pref button, .links button, .rail .selected, #tabs button.on) {
+      background: #dae9e9;
+      color: #142d34;
+    }
+    html.light :is(.desc, small, .hint, #saved, h3, #status, #tabs button, .links svg, .lit, #mode) {
+      color: #275c54;
+    }
+    html.light .pref .enabled {
+      background: #16674e;
+      color: white;
+    }
+    html.light input::placeholder {
+      color: #526f79;
+    }
+    html.light button:hover {
+      background: #bfdada;
+    }
+    html.light .close:hover {
+      background: #94bcbc;
+    }
+    html.light #search button {
+      background: #97e2c9;
+    }
+    html.light option {
+      color: #183037;
+    }
+    @media (max-width: 850px) {
+      #eco span {
+        display: none;
+      }
+      .rail {
+        padding: 9px 5px;
+        font-size: 12px;
+      }
+      .rail button {
+        padding: 0 5px;
+      }
+      #tabs button {
+        min-width: 105px;
+      }
+      #mode {
+        font-size: 10px;
+      }
+    }
+  </style>
+  <header>
+    <span id="mode" hidden>Инкогнито</span><button id="all" hidden>Все вкладки</button>
+    <div id="tabs"></div>
+    <button data-c="new" data-i="plus" title="Новая вкладка · Ctrl+T"></button
+    ><button
+      style="margin-left: auto"
+      data-c="undo"
+      data-i="undo"
+      title="Вернуть закрытую вкладку · Ctrl+Shift+T"
+    ></button>
+  </header>
+  <nav>
+    <button data-c="back" data-i="back" title="Назад · Alt+←"></button
+    ><button data-c="forward" data-i="next" title="Вперёд · Alt+→"></button
+    ><button data-c="refresh" data-i="reload" title="Обновить · Ctrl+R"></button
+    ><button data-c="home" data-i="home" title="Начальная страница · Alt+Home"></button>
+    <form>
+      <span id="status"></span
+      ><input
+        id="url"
+        autocomplete="off"
+        spellcheck="false"
+        aria-label="Адрес"
+        placeholder="Поиск в Google или адрес сайта"
+      /><button
+        type="button"
+        id="star"
+        data-c="bookmark"
+        data-i="star"
+        title="Добавить в закладки · Ctrl+D"
+      ></button>
+    </form>
+    <button id="eco" data-i="leaf" data-c="panel" title="Управление памятью"><span></span></button
+    ><button data-c="downloads" title="Загрузки · Ctrl+J" data-i="down"></button
+    ><button id="menuButton" data-c="menu:settings" title="Меню Lumen" data-i="menu"></button>
+  </nav>
+  <aside hidden>
+    <label for="delay">Выгружать через</label
+    ><select id="delay" title="Если загружено больше трёх страниц, выгрузка возможна уже через 10 секунд">
+      <option value="30">30 секунд</option>
+      <option value="120">2 минуты</option>
+      <option value="600">10 минут</option>
+      <option value="0">Вручную</option>
+    </select>
+    <button
+      id="sweep"
+      data-c="sweep"
+      data-i="moon"
+      title="Выгрузить фоновые страницы. При возврате они откроются заново."
+    >
+      Выгрузить фоновые
+    </button>
+    <button data-c="keep" id="keep" data-i="pin" title="Запретить выгрузку этой вкладки"><span></span></button
+    ><button data-c="panel" data-i="x" title="Закрыть"></button>
+  </aside>
+  <div id="notice" hidden></div>
+  <div id="desk" hidden>
+    <div class="rail">
+      <button data-c="menu:settings">Настройки</button><button data-c="menu:history">История</button
+      ><button data-c="menu:tasks">Диспетчер задач</button><button data-c="downloads">Загрузки ↗</button
+      ><button data-c="menu" style="margin-left: auto">Вернуться ×</button>
+    </div>
+    <article id="settings">
+      <h2>Настройки</h2>
+      <p class="desc">Lumen <span id="version"></span> · Windows</p>
+      <h3>Окно и вкладки</h3>
+      <div class="pref"><span>Светлая тема интерфейса</span><button data-c="theme" id="light"></button></div>
+      <div class="pref">
+        <span>Группа текущей вкладки</span
+        ><select id="group">
+          <option value="0">Без группы</option>
+          <option value="1">Работа</option>
+          <option value="2">Личное</option>
+          <option value="3">Чтение</option>
+        </select>
+      </div>
+      <div class="pref">
+        <span>Показать вкладки группы</span
+        ><select id="only">
+          <option value="-1">Все</option>
+          <option value="0">Без группы</option>
+          <option value="1">Работа</option>
+          <option value="2">Личное</option>
+          <option value="3">Чтение</option>
+        </select>
+      </div>
+      <h3>Конфиденциальность</h3>
+      <div class="pref">
+        <span
+          >Блокировать рекламные и аналитические домены<small
+            >Встроенный список. Обновите страницу для применения.</small
+          ></span
+        ><button data-c="block" id="block"></button>
+      </div>
+      <div id="public">
+        <div class="pref">
+          <span
+            >Вести историю посещений<small
+              >До 300 адресов. Открытые вкладки сохраняются отдельно.</small
+            ></span
+          ><button data-c="record" id="record"></button>
+        </div>
+        <div class="pref">
+          <span
+            >Предлагать сохранение паролей в WebView2<small
+              >Отключение не удаляет ранее сохранённые данные.</small
+            ></span
+          ><button data-c="passwords" id="passwords"></button>
+        </div>
+        <div class="pref">
+          <span>Приватное окно<small>Ctrl + Shift + N · Скачанные файлы останутся на компьютере.</small></span
+          ><button data-c="private">Открыть</button>
+        </div>
+        <h3>Перенос и расширения</h3>
+        <div class="pref">
+          <span
+            >Синхронизация закладок через общую папку<small
+              >Объединение вручную. Удаления не переносятся. JSON без шифрования.</small
+            ></span
+          ><button data-c="sync">Объединить</button>
+        </div>
+        <div class="pref">
+          <span
+            >Распакованные расширения Chromium<small
+              >Отдельный профиль сайтов после перезапуска. Включайте только для проверенного кода.</small
+            ></span
+          ><button data-c="extensions" id="extensions"></button>
+        </div>
+        <div class="pref" id="extrow">
+          <span
+            >Установить из папки с manifest.json<small
+              >Откройте настройки поверх сайта. Совместимость зависит от WebView2.</small
+            ></span
+          ><button data-c="install">Выбрать папку</button>
+        </div>
+        <h3>Обновления</h3>
+        <div class="pref">
+          <span
+            >Проверять GitHub при запуске<small
+              >Установка вручную. GitHub получает сетевой запрос.</small
+            ></span
+          ><button data-c="auto" id="updates"></button>
+        </div>
+        <div class="pref">
+          <span id="result">Версии на GitHub</span><button data-c="check">Проверить</button
+          ><button data-c="go:https://github.com/stepashcatv-png/Lumen-Browser/releases">Релизы ↗</button>
+        </div>
+      </div>
+    </article>
+    <article id="history">
+      <h2>История</h2>
+      <p class="desc" id="hint"></p>
+      <div class="pref">
+        <input id="needle" placeholder="Поиск по названию или адресу" /><button data-c="clearhistory">
+          Очистить историю
+        </button>
+      </div>
+      <div id="records"></div>
+    </article>
+    <article id="tasks">
+      <h2>Диспетчер задач</h2>
+      <p class="desc">Рабочий набор процессов включает общую память. Данные обновляются каждые 5 секунд.</p>
+      <div id="processes"></div>
+      <h3>Вкладки</h3>
+      <div id="tasktabs"></div>
+    </article>
+  </div>
+  <main>
+    <svg class="sky" viewBox="0 0 1400 720" preserveAspectRatio="none">
+      <defs>
+        <linearGradient id="wave" x2="0.8" y2="0.2">
+          <stop stop-color="#528f95" stop-opacity=".02" />
+          <stop offset=".62" stop-color="#57c4b1" stop-opacity=".34" />
+          <stop offset="1" stop-color="#94f0bf" stop-opacity=".08" />
+        </linearGradient>
+      </defs>
+      <g id="waves" fill="none" stroke="url(#wave)" stroke-width="1" />
+    </svg>
+    <section>
+      <h1>
+        <svg viewBox="0 0 60 60">
+          <path fill="#8de5bf" d="M5 46 25 8h13L18 46z" />
+          <path fill="#5cafaa" d="M23 46 38 18h13L36 46z" />
+          <path fill="#cbf7df" d="M41 46l8-15h10l-8 15z" /></svg
+        >Lumen
+      </h1>
+      <form id="search">
+        <span data-i="search"></span
+        ><input autocomplete="off" aria-label="Поиск" placeholder="Поиск в Google или адрес сайта" /><button
+          data-i="next"
+          title="Перейти"
+        ></button>
+      </form>
+      <div class="links">
+        <button data-i="play" data-c="go:https://www.youtube.com/">YouTube</button
+        ><button data-i="book" data-c="go:https://ru.wikipedia.org/">Википедия</button
+        ><button data-i="code" data-c="go:https://github.com/">GitHub</button>
+      </div>
+      <div id="saved" hidden>
+        <strong>Закладки</strong>
+        <div id="marks" class="links"></div>
+      </div>
+      <div class="hint"><kbd>Ctrl + L</kbd> Адресная строка　 <kbd>Ctrl + T</kbd> Новая вкладка</div>
+    </section>
+  </main>
+  <script>
+    const $ = (s) => document.querySelector(s),
+      send = (s) => window.ipc.postMessage(s);
+    const paths = {
+      menu: "M4 6h16M4 12h16M4 18h16",
+      down: "M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4",
+      plus: "M12 5v14M5 12h14",
+      x: "M6 6l12 12M6 18 18 6",
+      back: "M20 12H4m7-7-7 7 7 7",
+      next: "M4 12h16m-7-7 7 7-7 7",
+      undo: "M4 5v6h6M4 11a8 8 0 1 1 2 7",
+      reload: "M20 4v6h-6m6 0a8 8 0 1 0-1 7",
+      home: "M3 11l9-8 9 8v9h-6v-6H9v6H3z",
+      star: "M12 3l3 6 6 1-4.5 4.5 1 6-5.5-3-5.5 3 1-6L3 10l6-1z",
+      leaf: "M5 19C0 5 15 8 21 3c0 12-4 18-14 16m-4 2 11-10",
+      pin: "M6 3h12l-2 3v6l3 3H5l3-3V6zM12 15v7",
+      moon: "M21 14A9 9 0 1 1 10 3a8 8 0 0 0 11 11z",
+      globe: "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M3 12h18M12 3q8 9 0 18-8-9 0-18",
+      search: "M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0m-2 5 6 6",
+      play: "M3 5h18v14H3zM10 9l5 3-5 3z",
+      book: "M12 6Q8 3 2 5v14q6-2 10 1 4-3 10-1V5q-6-2-10 1v14",
+      code: "M7 6l-6 6 6 6M17 6l6 6-6 6M14 4l-4 16",
+      load: "M4 12a8 8 0 0 1 16 0M4 17h16",
+    };
+    function icon(k) {
+      let s = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      s.setAttribute("viewBox", "0 0 24 24");
+      s.innerHTML = '<path d="' + paths[k] + '"/>';
+      return s;
+    }
+    document.querySelectorAll("[data-i]").forEach((e) => e.prepend(icon(e.dataset.i)));
+    for (let i = 0; i < 42; i++) {
+      let p = document.createElementNS("http://www.w3.org/2000/svg", "path");
+      p.setAttribute(
+        "d",
+        "M-20 " +
+          (530 + 5 * i) +
+          " C470 " +
+          (900 - 6 * i) +
+          " 930 " +
+          (400 + 10 * i) +
+          " 1420 " +
+          (530 - 7 * i),
+      );
+      $("#waves").append(p);
+    }
+    document.addEventListener("click", (e) => {
+      let b = e.target.closest("[data-c]");
+      if (b) send(b.dataset.c);
+    });
+    const addr = $("#url");
+    let state, timer;
+    function focusUrl() {
+      addr.focus();
+      addr.select();
+    }
+    function notice(s) {
+      let e = $("#notice");
+      e.hidden = false;
+      e.textContent = s;
+      clearTimeout(timer);
+      timer = setTimeout(() => (e.hidden = true), 2400);
+    }
+    document.querySelectorAll("form").forEach(
+      (f) =>
+        (f.onsubmit = (e) => {
+          e.preventDefault();
+          let input = f.querySelector("input");
+          if (input.value.trim()) {
+            input.blur();
+            send("go:" + input.value);
+          }
+        }),
+    );
+    addr.onkeydown = (e) => {
+      if (e.key == "Escape") {
+        addr.value = state.tabs[state.active].url;
+        addr.select();
+      }
+    };
+    addr.onfocus = () => addr.select();
+    $("#delay").onchange = (e) => send("delay:" + e.target.value);
+    function cross(cmd) {
+      let x = document.createElement("span");
+      x.className = "close";
+      x.title = "Удалить";
+      x.dataset.c = cmd;
+      x.append(icon("x"));
+      return x;
+    }
+    function label(t) {
+      let l = document.createElement("span");
+      l.className = "cut label";
+      l.textContent = t.title || (t.url ? new URL(t.url).host : "Новая вкладка");
+      return l;
+    }
+    let drag = -1;
+    function btn(title, cmd) {
+      let b = document.createElement("button");
+      b.textContent = title;
+      b.dataset.c = cmd;
+      return b;
+    }
+    function row(name, detail, cmd, action) {
+      let r = document.createElement("div");
+      r.className = "pref";
+      let text = cmd ? btn(name, cmd) : document.createElement("span");
+      text.className = "entry";
+      text.textContent = name;
+      let note = document.createElement("small");
+      note.textContent = detail;
+      text.append(note);
+      r.append(text);
+      if (action) r.append(action);
+      return r;
+    }
+    function records() {
+      let q = $("#needle").value.toLowerCase(),
+        rows = [];
+      state.history.forEach((v, i) => {
+        if ((v.title + " " + v.url).toLowerCase().includes(q))
+          rows.push(row(v.title || v.url, v.url, "go:" + v.url, btn("Удалить", "forget:" + i)));
+      });
+      $("#records").replaceChildren(...(rows.length ? rows : ["Нет записей"]));
+    }
+    $("#needle").oninput = records;
+    $("#group").onchange = (e) => send("group:" + e.target.value);
+    $("#only").onchange = () => render(state);
+    $("#all").onclick = () => {
+      $("#only").value = -1;
+      render(state);
+    };
+    window.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && state?.menu) send("menu");
+    });
+    function dashboard(s) {
+      document.documentElement.classList.toggle("light", s.light);
+      $("#mode").hidden = !s.private;
+      $("#desk").hidden = !s.menu;
+      if (state?.menu !== s.menu) $("#desk").scrollTop = 0;
+      $("#menuButton").classList.toggle("dot", s.update.startsWith("Доступна"));
+      for (let k of ["history", "tasks", "settings"]) $("#" + k).hidden = s.menu !== k;
+      document
+        .querySelectorAll(".rail button")
+        .forEach((b) => b.classList.toggle("selected", s.menu && b.dataset.c === "menu:" + s.menu));
+      for (let k of ["light", "block", "record", "passwords", "extensions", "updates"]) {
+        let b = $("#" + k);
+        b.classList.toggle("enabled", s[k]);
+        b.textContent = s[k] ? "Вкл" : "Выкл";
+      }
+      $("#public").hidden = s.private;
+      $("#version").textContent = s.version;
+      $("#extrow").hidden = !s.ext_active || !s.extensions;
+      $("#result").textContent = s.update || "Версии на GitHub";
+      $("#group").value = s.tabs[s.active].group;
+      $("#hint").textContent = s.record
+        ? "Последние посещения на этом устройстве"
+        : "Запись истории отключена";
+      if (s.menu === "tasks") {
+        $("#processes").replaceChildren(
+          ...s.tasks.map(([id, n, mb]) => row(n + " · PID " + id, mb + " МиБ")),
+        );
+        $("#tasktabs").replaceChildren(
+          ...s.tabs.map((v, i) =>
+            row(
+              v.title || v.url || "Новая вкладка",
+              !v.url ? "Начальная страница" : s.live[i] ? "В памяти" : "Выгружена",
+              "tab:" + i,
+              btn("Закрыть", "close:" + i),
+            ),
+          ),
+        );
+      }
+    }
+    function render(s) {
+      dashboard(s);
+      let t = s.tabs[s.active],
+        home = !t.url,
+        change = state?.active !== s.active;
+      if (change || state?.tabs[state.active]?.url !== t.url) addr.value = t.url;
+      if (change) $("#search input").value = "";
+      document.body.classList.toggle("panel", s.panel);
+      $("aside").hidden = !s.panel;
+      $("main").hidden = !home || !!s.menu;
+      $("#status").replaceChildren(icon(home ? "search" : "globe"));
+      let filter = Number($("#only").value);
+      $("#all").hidden = filter < 0;
+      let strip = $("#tabs");
+      let pos = strip.scrollLeft;
+      strip.replaceChildren(
+        ...s.tabs.map((v, i) => {
+          let b = document.createElement("button"),
+            sleep = v.url && !s.live[i];
+          b.className = i === s.active ? "on" : sleep ? "asleep" : "";
+          b.classList.add("group" + v.group);
+          b.hidden = filter >= 0 && filter !== v.group && i !== s.active;
+          b.draggable = true;
+          b.ondragstart = (e) => {
+            drag = i;
+            e.dataTransfer.setData("text/plain", String(i));
+            e.dataTransfer.effectAllowed = "move";
+          };
+          b.ondragover = (e) => {
+            if (drag >= 0) e.preventDefault();
+          };
+          b.ondrop = (e) => {
+            e.preventDefault();
+            if (drag >= 0) send("move:" + drag + "," + i);
+            drag = -1;
+          };
+          b.ondragend = () => (drag = -1);
+          b.dataset.c = "tab:" + i;
+          b.title =
+            (sleep
+              ? "Выгружена · "
+              : v.keep
+                ? "Закреплена в памяти · "
+                : s.blocked[i]
+                  ? "Защищена от выгрузки · "
+                  : "") + (v.title || v.url || "Новая вкладка");
+          b.append(
+            icon(
+              v.keep || s.blocked[i] ? "pin" : sleep ? "moon" : s.busy[i] ? "load" : v.url ? "globe" : "home",
+            ),
+            label(v),
+            cross("close:" + i),
+          );
+          b.lastChild.title = "Закрыть вкладку";
+          b.onauxclick = (e) => {
+            if (e.button === 1) send("close:" + i);
+          };
+          return b;
+        }),
+      );
+      strip.scrollLeft = pos;
+      if (change) strip.children[s.active].scrollIntoView({ inline: "nearest", block: "nearest" });
+      $("#eco span").textContent = "В памяти: " + s.live.filter(Boolean).length;
+      $("#eco").classList.toggle("lit", s.delay > 0);
+      $("#delay").value = s.delay;
+      $("#keep span").textContent = t.keep ? "Всегда в памяти" : "Оставить в памяти";
+      $("#keep").classList.toggle("lit", t.keep);
+      $("#keep").disabled = home;
+      $("#star").disabled = home;
+      let marked = s.marks.some((m) => m.url === t.url);
+      $("#star").classList.toggle("lit", marked);
+      $("#star").title = (marked ? "Удалить из закладок" : "Добавить в закладки") + " · Ctrl+D";
+      $("#saved").hidden = !s.marks.length;
+      if (home)
+        $("#marks").replaceChildren(
+          ...s.marks.map((m, i) => {
+            let b = document.createElement("button");
+            b.dataset.c = "go:" + m.url;
+            b.title = m.url;
+            b.append(label(m), cross("remove:" + i));
+            return b;
+          }),
+        );
+      state = s;
+      if (s.menu === "history") records();
+    }
+    $("#tabs").onwheel = (e) => {
+      $("#tabs").scrollLeft += e.deltaY;
+    };
+    send("ready");
+  </script>
+</html>

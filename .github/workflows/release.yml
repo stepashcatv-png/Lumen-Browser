@@ -1,0 +1,42 @@
+name: Windows release
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: windows-2025
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Test and build locked Rust sources
+        shell: pwsh
+        run: |
+          rustup default stable
+          rustc -Vv
+          $version = (cargo metadata --no-deps --format-version 1 --locked | ConvertFrom-Json).packages[0].version
+          if ("v$version" -ne $env:GITHUB_REF_NAME) { throw 'Tag and Cargo.toml differ' }
+          cargo test --locked --release
+          if ($LASTEXITCODE) { throw 'Tests failed' }
+          cargo build --locked --release
+          if ($LASTEXITCODE) { throw 'Build failed' }
+          Copy-Item target/release/lumen.exe Lumen-Browser.exe
+          $hash = (Get-FileHash Lumen-Browser.exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  Lumen-Browser.exe" | Set-Content SHA256SUMS.txt -Encoding ascii
+      - name: Attest the Windows executable
+        uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a
+        with:
+          subject-path: Lumen-Browser.exe
+      - name: Publish the attested binary
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$env:GITHUB_REF_NAME" Lumen-Browser.exe SHA256SUMS.txt --verify-tag --title "Lumen Browser $env:GITHUB_REF_NAME · Windows x64" --notes-file RELEASE.md

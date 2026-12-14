@@ -1,0 +1,30 @@
+[package]
+name = "lumen"
+version = "0.2.0"
+license = "MIT"
+repository = "https://github.com/stepashcatv-png/Lumen-Browser"
+edition = "2024"
+
+[dependencies]
+wry = "=0.58.2"
+tao = "=0.38.0"
+url = "2"
+serde_json = "1"
+webview2-com = "=0.39.1"
+windows = { version = "=0.62.2", features = ["Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging", "Win32_System_Threading", "Win32_System_ProcessStatus"] }
+serde = {version = "1", features = ["derive"]}
+
+rfd = {version = "0.18", default-features = false}
+ureq = {version = "3", default-features = false, features = ["rustls"] }
+semver = "1"
+
+windows-sys = {version = "0.61", features=["Win32_Security_Cryptography","Win32_Foundation"]}
+
+[profile.release]
+strip = true
+opt-level = "s"
+
+
+
+[features]
+smoke = []

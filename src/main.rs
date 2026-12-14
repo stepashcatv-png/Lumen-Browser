@@ -1,0 +1,670 @@
+#![windows_subsystem = "windows"]
+mod model;
+mod native;
+mod privacy;
+mod tools;
+use model::*;
+use serde_json::json;
+use std::{
+    os::windows::fs::OpenOptionsExt,
+    path::PathBuf,
+    time::{Duration, Instant},
+};
+use tao::{
+    dpi::{LogicalSize, PhysicalSize},
+    event::{Event, WindowEvent},
+    event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy},
+    window::{Window, WindowBuilder},
+};
+use wry::{
+    MemoryUsageLevel, Rect, WebContext, WebView, WebViewBuilder, WebViewBuilderExtWindows,
+    WebViewExtWindows,
+    dpi::{PhysicalPosition, PhysicalSize as Size},
+};
+const INPUT_GUARD: &str =
+    "window.addEventListener('input',e=>{if(e.isTrusted)window.__lumenEdited=true},true);";
+type Proxy = EventLoopProxy<Action>;
+enum Action {
+    Notice(&'static str),
+    Update(String),
+    Cmd(String),
+    Title(u64, String),
+    Address(u64, String),
+    Popup(u64, String),
+    Checked(u64, u64, bool),
+    Loaded(u64, bool),
+}
+fn bounds(w: u32, h: u32, top: u32) -> Rect {
+    Rect {
+        position: PhysicalPosition::new(0, top as i32).into(),
+        size: Size::new(w.max(1), h.max(1)).into(),
+    }
+}
+struct Slot {
+    view: Option<WebView>,
+    id: u64,
+    since: Instant,
+    ticket: u64,
+    busy: bool,
+    blocked: bool,
+}
+impl Default for Slot {
+    fn default() -> Self {
+        Self {
+            view: None,
+            id: 0,
+            since: Instant::now(),
+            ticket: 0,
+            busy: false,
+            blocked: false,
+        }
+    }
+}
+struct Browser {
+    testing: bool,
+    private: bool,
+    menu: String,
+    filter: std::rc::Rc<std::cell::Cell<bool>>,
+    ext_active: bool,
+    update: String,
+    site_ctx: WebContext,
+    session: Session,
+    path: PathBuf,
+    slots: Vec<Slot>,
+    closed: Vec<Entry>,
+    counter: u64,
+    panel: bool,
+    bar: WebView,
+    proxy: Proxy,
+    win: Window,
+}
+impl Browser {
+    fn i(&self) -> usize {
+        self.session.active
+    }
+    fn rects(&self) -> (Rect, Rect) {
+        let PhysicalSize {
+            width: w,
+            height: h,
+        } = self.win.inner_size();
+        let y = ((if self.panel { 146.0 } else { 94.0 }) * self.win.scale_factor()).round() as u32;
+        let home = self.session.tabs[self.i()].url.is_empty();
+        (
+            bounds(w, if home || !self.menu.is_empty() { h } else { y }, 0),
+            bounds(w, h.saturating_sub(y), y),
+        )
+    }
+    fn layout(&self) {
+        let (a, b) = self.rects();
+        let _ = self.bar.set_bounds(a);
+        if let Some(v) = &self.slots[self.i()].view {
+            let _ = v.set_visible(self.menu.is_empty());
+            let _ = v.set_bounds(b);
+        }
+    }
+    fn sync(&self) {
+        let i = self.i();
+        let tasks = if self.menu == "tasks" {
+            let mut rows = native::processes(&self.bar);
+            if self.ext_active {
+                if let Some(view) = self.slots.iter().find_map(|s| s.view.as_ref()) {
+                    rows.extend(
+                        native::processes(view)
+                            .into_iter()
+                            .filter(|r| r.0 != std::process::id() as i32),
+                    );
+                }
+            }
+            rows
+        } else {
+            vec![]
+        };
+        let info = json!({
+            "tasks":tasks,
+            "menu":self.menu,
+            "light":self.session.light,
+            "private":self.private,
+            "block":self.session.block,
+            "passwords":self.session.passwords,
+            "extensions":self.session.extensions,
+            "ext_active":self.ext_active,
+            "updates":self.session.updates,
+            "update":self.update,
+            "version":env!("CARGO_PKG_VERSION"),
+            "record":self.session.record,
+            "history":if self.menu=="history"{&self.session.history[..]}else{&[]},
+            "tabs":self.session.tabs,
+            "active":i,
+            "delay":self.session.delay,
+            "marks":self.session.bookmarks,
+            "panel":self.panel,
+            "live":self.slots.iter().map(|s|s.view.is_some()).collect::<Vec<_>>(),
+            "busy":self.slots.iter().map(|s|s.busy).collect::<Vec<_>>(),
+            "blocked":self.slots.iter().map(|s|s.blocked).collect::<Vec<_>>()
+        });
+        let _ = self
+            .bar
+            .evaluate_script(&format!("window.render?.({info})"));
+        let t = &self.session.tabs[i];
+        let title = if t.title.is_empty() {
+            if t.url.is_empty() {
+                "Новая вкладка"
+            } else {
+                &t.url
+            }
+        } else {
+            &t.title
+        };
+        let mode = if self.private {
+            " · Инкогнито"
+        } else {
+            ""
+        };
+        self.win.set_title(&format!("{title} — Lumen{mode}"));
+    }
+    fn save(&self) {
+        if !self.private && self.session.save(&self.path).is_err() {
+            self.notice("Не удалось сохранить сессию")
+        }
+    }
+    fn notice(&self, msg: &str) {
+        let _ = self
+            .bar
+            .evaluate_script(&format!("window.notice?.({})", json!(msg)));
+    }
+    fn focus_url(&self) {
+        let _ = self.bar.focus();
+        let _ = self.bar.evaluate_script("window.focusUrl?.()");
+    }
+    fn make(&mut self) -> wry::Result<()> {
+        let i = self.i();
+        let url = self.session.tabs[i].url.clone();
+        if url.is_empty() {
+            return Ok(());
+        }
+        self.counter += 1;
+        let id = self.counter;
+        let title = self.proxy.clone();
+        let popup = self.proxy.clone();
+        let load = self.proxy.clone();
+        let bounds = self.rects().1;
+        let builder = if self.ext_active {
+            WebViewBuilder::new_with_web_context(&mut self.site_ctx)
+                .with_browser_extensions_enabled(true)
+                .with_additional_browser_args("")
+        } else {
+            WebViewBuilder::new().with_environment(self.bar.environment())
+        };
+        let web = builder
+            .with_incognito(self.private)
+            .with_general_autofill_enabled(false)
+            .with_bounds(bounds)
+            .with_navigation_handler(|u| web(&u))
+            .with_new_window_req_handler(move |u, _| {
+                if web(&u) {
+                    let _ = popup.send_event(Action::Popup(id, u));
+                }
+                wry::NewWindowResponse::Deny
+            })
+            .with_document_title_changed_handler(move |t| {
+                let _ = title.send_event(Action::Title(id, t));
+            })
+            .with_on_page_load_handler(move |e, _| {
+                let _ = load.send_event(Action::Loaded(
+                    id,
+                    matches!(e, wry::PageLoadEvent::Finished),
+                ));
+            })
+            .with_initialization_script(INPUT_GUARD)
+            .build_as_child(&self.win)?;
+        if self.private && !native::inprivate(&web) {
+            return Err(wry::Error::Io(std::io::Error::other(
+                "InPrivate unavailable",
+            )));
+        }
+        native::passwords(&web, !self.private && self.session.passwords)
+            .map_err(std::io::Error::other)?;
+        native::harden(&web).map_err(std::io::Error::other)?;
+        native::filter(&web, self.filter.clone()).map_err(std::io::Error::other)?;
+        native::wire(&web, self.proxy.clone(), Some(id)).map_err(std::io::Error::other)?;
+        web.load_url(&url)?;
+        self.slots[i] = Slot {
+            view: Some(web),
+            id,
+            busy: true,
+            ..Default::default()
+        };
+        Ok(())
+    }
+    fn hide(&mut self) {
+        let i = self.i();
+        let s = &mut self.slots[i];
+        s.since = Instant::now();
+        s.ticket += 1;
+        if let Some(v) = &s.view {
+            let _ = v.set_visible(false);
+            let _ = v.set_memory_usage_level(MemoryUsageLevel::Low);
+        }
+    }
+    fn show(&mut self, i: usize) {
+        self.menu.clear();
+        self.session.active = i;
+        self.slots[i].ticket += 1;
+        self.slots[i].blocked = false;
+        self.layout();
+        if self.slots[i].view.is_none() && self.make().is_err() {
+            self.notice("Не удалось открыть страницу")
+        }
+        if let Some(v) = &self.slots[i].view {
+            let _ = v.set_memory_usage_level(MemoryUsageLevel::Normal);
+            let _ = v.set_visible(true);
+            let _ = v.focus();
+        }
+        self.sync();
+        if self.session.tabs[i].url.is_empty() {
+            self.focus_url()
+        }
+        self.save();
+    }
+    fn open(&mut self, t: Entry) {
+        self.hide();
+        let idx = self.slots.len();
+        self.slots.push(Slot::default());
+        self.session.tabs.push(t);
+        self.show(idx);
+    }
+    fn close(&mut self, n: usize) {
+        if n >= self.slots.len() {
+            return;
+        }
+        let i = self.i();
+        self.slots.remove(n);
+        let old = self.session.tabs.remove(n);
+        if !old.url.is_empty() {
+            if self.closed.len() == 20 {
+                self.closed.remove(0);
+            }
+            self.closed.push(old);
+        }
+        if self.slots.is_empty() {
+            self.slots.push(Slot::default());
+            self.session.tabs.push(Entry::default());
+        }
+        self.show((i - usize::from(n < i)).min(self.slots.len() - 1))
+    }
+    fn navigate(&mut self, url: String) {
+        let i = self.i();
+        if let Some(v) = &self.slots[i].view {
+            let _ = v.load_url(&url);
+            let _ = v.focus();
+        } else {
+            self.session.tabs[i].url = url;
+            self.show(i)
+        }
+    }
+    fn sweep(&mut self, manual: bool) {
+        let count = self.slots.iter().filter(|s| s.view.is_some()).count();
+        let i = self.i();
+        let mut checked = false;
+        for (n, s) in self.slots.iter_mut().enumerate() {
+            let Some(v) = &s.view else { continue };
+            if !eligible(
+                i == n,
+                self.session.tabs[n].keep,
+                self.session.delay,
+                s.since.elapsed().as_secs(),
+                count > 3,
+                manual,
+            ) {
+                continue;
+            }
+            checked = true;
+            if native::audio(v) {
+                s.blocked = true;
+                continue;
+            }
+            s.ticket += 1;
+            let ticket = s.ticket;
+            let id = s.id;
+            let tx = self.proxy.clone();
+            let _=v.evaluate_script_with_callback("(()=>!window.__lumenEdited && !document.querySelector('[contenteditable=true]:focus') && ![...document.querySelectorAll('audio,video')].some(m=>!m.paused&&!m.ended) && ![...document.querySelectorAll('textarea,input')].some(e=>e.value!==e.defaultValue && e.type!=='hidden'))()",move|res|{
+ let _=tx.send_event(Action::Checked(id,ticket,res=="true"));
+ });
+        }
+        if manual {
+            self.notice(if checked {
+                "Проверка фоновых вкладок…"
+            } else {
+                "Нет вкладок для выгрузки"
+            })
+        }
+        if checked {
+            self.sync()
+        }
+    }
+    fn find(&self, id: u64) -> Option<usize> {
+        self.slots
+            .iter()
+            .position(|s| s.id == id && s.view.is_some())
+    }
+    fn action(&mut self, a: Action) {
+        match a {
+            Action::Notice(msg) => self.notice(msg),
+            Action::Update(msg) => {
+                self.update = msg;
+                self.sync()
+            }
+            Action::Cmd(c) => self.command(&c),
+            Action::Title(id, t) => {
+                if let Some(n) = self.find(id) {
+                    self.session.tabs[n].title = t.chars().take(180).collect();
+                    self.sync()
+                }
+            }
+            Action::Address(id, u) => {
+                if let Some(n) = self.find(id)
+                    && web(&u)
+                {
+                    self.session.tabs[n].url = u;
+                    self.slots[n].ticket += 1;
+                    self.sync();
+                    self.save();
+                }
+            }
+            Action::Loaded(id, done) => {
+                if let Some(n) = self.find(id) {
+                    self.slots[n].busy = !done;
+                    self.sync();
+                    if done {
+                        if self.session.record && !self.private {
+                            let entry = self.session.tabs[n].clone();
+                            if web(&entry.url) {
+                                self.session.history.retain(|t| t.url != entry.url);
+                                self.session.history.insert(0, entry);
+                                self.session.history.truncate(300);
+                            }
+                        }
+                        self.save()
+                    }
+                }
+            }
+            Action::Popup(id, u) => {
+                if self.find(id) == Some(self.i()) {
+                    self.open(Entry {
+                        url: u,
+                        ..Default::default()
+                    })
+                }
+            }
+            Action::Checked(id, ticket, ok) => {
+                if let Some(n) = self.find(id)
+                    && n != self.i()
+                    && self.slots[n].ticket == ticket
+                    && !self.session.tabs[n].keep
+                {
+                    let s = &mut self.slots[n];
+                    if ok && !native::audio(s.view.as_ref().unwrap()) {
+                        *s = Slot::default()
+                    } else {
+                        s.blocked = true
+                    }
+                    self.sync()
+                }
+            }
+        }
+    }
+    fn command(&mut self, c: &str) {
+        let i = self.i();
+        let len = self.slots.len();
+        let (cmd, arg) = c.split_once(':').unwrap_or((c, ""));
+        let n = arg.parse::<usize>().unwrap_or(usize::MAX);
+        if !self.menu.is_empty()
+            && matches!(
+                cmd,
+                "focus" | "go" | "tab" | "back" | "forward" | "refresh" | "home" | "panel"
+            )
+        {
+            self.menu.clear();
+            self.layout();
+            self.sync();
+        }
+        match cmd {
+            #[cfg(feature = "smoke")]
+            "start-smoke" => {
+                let _ = self.bar.evaluate_script(include_str!("smoke.js"));
+            }
+            "ready" => {
+                self.sync();
+                if self.session.tabs[i].url.is_empty() {
+                    self.focus_url()
+                }
+            }
+            "focus" => self.focus_url(),
+            "go" => {
+                if let Some(url) = destination(arg) {
+                    self.navigate(url)
+                } else {
+                    self.notice("Введите адрес HTTP или HTTPS")
+                }
+            }
+            "new" => self.open(Entry::default()),
+            "home" => {
+                if !self.session.tabs[i].url.is_empty() {
+                    self.open(Entry::default())
+                } else {
+                    self.focus_url()
+                }
+            }
+            "undo" => {
+                if let Some(t) = self.closed.pop() {
+                    self.open(t)
+                } else {
+                    self.notice("Нет закрытых вкладок")
+                }
+            }
+            "close" => self.close(if arg.is_empty() { i } else { n }),
+            "tab" | "prev" | "next" => {
+                let target = match cmd {
+                    "prev" => (i + len - 1) % len,
+                    "next" => (i + 1) % len,
+                    _ => n,
+                };
+                if target < len && target != i {
+                    self.hide();
+                    self.show(target)
+                }
+            }
+            "back" | "forward" | "refresh" => {
+                if let Some(v) = &self.slots[i].view {
+                    let _ = match cmd {
+                        "back" => v.go_back(),
+                        "forward" => v.go_forward(),
+                        _ => v.reload(),
+                    };
+                } else if cmd == "refresh" {
+                    self.show(i)
+                }
+            }
+            "panel" => {
+                self.panel = !self.panel;
+                self.layout();
+                self.sync()
+            }
+            "sweep" => self.sweep(true),
+            "delay" if [0, 30, 120, 600].contains(&n) => {
+                self.session.delay = n as u64;
+                for s in &mut self.slots {
+                    s.ticket += 1;
+                }
+                self.sync();
+                self.save()
+            }
+            "keep" => {
+                let t = &mut self.session.tabs[i];
+                t.keep = !t.keep;
+                self.sync();
+                self.save()
+            }
+            "bookmark" => {
+                let t = &self.session.tabs[i];
+                if !t.url.is_empty() {
+                    if let Some(n) = self.session.bookmarks.iter().position(|b| b.url == t.url) {
+                        self.session.bookmarks.remove(n);
+                    } else {
+                        self.session.bookmarks.push(t.clone());
+                    }
+                    self.sync();
+                    self.save();
+                }
+            }
+            "remove" if n < self.session.bookmarks.len() => {
+                self.session.bookmarks.remove(n);
+                self.sync();
+                self.save()
+            }
+            _ => self.tools(cmd, arg),
+        }
+    }
+}
+fn run() -> Result<(), Box<dyn std::error::Error>> {
+    let root = PathBuf::from(std::env::var_os("LOCALAPPDATA").ok_or("LOCALAPPDATA")?).join("Lumen");
+    let private = std::env::args().any(|a| a == "--private");
+    let testing = std::env::args().any(|a| a == "--test-profile");
+    let root = if testing { root.join("Tests-v2") } else { root };
+    #[cfg(feature = "smoke")]
+    let root = root.join(format!("Smoke-{}", std::process::id()));
+    let root = if private { root.join("Private") } else { root };
+    std::fs::create_dir_all(&root)?;
+    let lock = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .share_mode(0)
+        .open(root.join("window.lock"))?;
+    let path = root.join("session.bin");
+    let session = if private {
+        Session::default()
+    } else {
+        Session::load(&path)?
+    };
+    let events = EventLoopBuilder::<Action>::with_user_event().build();
+    let win = WindowBuilder::new()
+        .with_title("Lumen")
+        .with_inner_size(LogicalSize::new(1200., 800.))
+        .with_min_inner_size(LogicalSize::new(640., 360.))
+        .build(&events)?;
+    let mut ctx = WebContext::new(Some(root.join("WebView")));
+    let proxy = events.create_proxy();
+    let send = proxy.clone();
+    let bar = WebViewBuilder::new_with_web_context(&mut ctx)
+        .with_additional_browser_args("")
+        .with_incognito(private)
+        .with_general_autofill_enabled(false)
+        .with_navigation_handler({
+            let first = std::cell::Cell::new(true);
+            move |s| first.replace(false) && (s == "about:blank" || s.starts_with("data:text/html"))
+        })
+        .with_new_window_req_handler(|_, _| wry::NewWindowResponse::Deny)
+        .with_default_context_menus(false)
+        .with_devtools(false)
+        .with_background_color((21, 25, 30, 255))
+        .with_ipc_handler(move |req| {
+            let _ = send.send_event(Action::Cmd(req.into_body()));
+        })
+        .with_html(include_str!("bar.html"))
+        .build_as_child(&win)?;
+    if private && !native::inprivate(&bar) {
+        return Err("InPrivate unavailable".into());
+    }
+    native::passwords(&bar, false)?;
+    native::wire(&bar, proxy.clone(), None)?;
+    let slots = (0..session.tabs.len()).map(|_| Slot::default()).collect();
+    if session.updates && !private {
+        tools::check(proxy.clone());
+    }
+    let mut app = Browser {
+        testing,
+        private,
+        menu: String::new(),
+        ext_active: session.extensions && !private,
+        update: String::new(),
+        site_ctx: WebContext::new(Some(root.join("ExtensionSites"))),
+        filter: std::rc::Rc::new(std::cell::Cell::new(session.block)),
+        session,
+        path,
+        slots,
+        closed: vec![],
+        counter: 0,
+        panel: false,
+        bar,
+        proxy,
+        win,
+    };
+    app.show(app.i());
+    #[cfg(feature = "smoke")]
+    {
+        let tx = app.proxy.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_secs(2));
+            let _ = tx.send_event(Action::Cmd("start-smoke".into()));
+        });
+    }
+    let mut tick = Instant::now() + Duration::from_secs(5);
+    events.run(move |e, _, flow| {
+        let _keep = (&ctx, &lock);
+        match e {
+            Event::WindowEvent {
+                event: WindowEvent::CloseRequested,
+                ..
+            } => {
+                app.save();
+                *flow = ControlFlow::Exit;
+                return;
+            }
+            Event::WindowEvent {
+                event: WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. },
+                ..
+            } => app.layout(),
+            #[cfg(feature = "smoke")]
+            Event::UserEvent(Action::Cmd(ref c)) if c.starts_with("smoke:") => {
+                std::fs::write(root.join("result.txt"), c).unwrap();
+                *flow = ControlFlow::Exit;
+                return;
+            }
+            Event::UserEvent(a) => app.action(a),
+            _ => {}
+        }
+        if Instant::now() >= tick {
+            tick = Instant::now() + Duration::from_secs(5);
+            if app.menu == "tasks" {
+                app.sync()
+            }
+            app.sweep(false)
+        }
+        *flow = ControlFlow::WaitUntil(tick);
+    });
+}
+fn main() {
+    if let Err(e) = run() {
+        use windows::{
+            Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MessageBoxW},
+            core::HSTRING,
+        };
+        let message = if e
+            .downcast_ref::<std::io::Error>()
+            .is_some_and(|io| io.raw_os_error() == Some(32))
+        {
+            "Lumen уже запущен. Переключитесь на открытое окно.".to_string()
+        } else {
+            format!("Не удалось открыть Lumen. {e}")
+        };
+        unsafe {
+            MessageBoxW(
+                None,
+                &HSTRING::from(message),
+                &HSTRING::from("Lumen"),
+                MB_ICONERROR,
+            );
+        }
+    }
+}

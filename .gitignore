@@ -1,0 +1,16 @@
+/target/
+*.exe
+*.dll
+*.pdb
+*.log
+*.tmp
+*.bin
+.env*
+*.key
+*.pem
+*.pfx
+*.json
+/WebView/
+/Tests*/
+.vscode/
+.idea/
