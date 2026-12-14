@@ -605,8 +605,17 @@
       <div id="public">
         <div class="pref">
           <span
+            >Восстанавливать вкладки при запуске<small
+              >Если выключить, Lumen перестанет сохранять открытые вкладки. Закладки и история настраиваются
+              отдельно.</small
+            ></span
+          >
+          <button data-c="restore" id="restore"></button>
+        </div>
+        <div class="pref">
+          <span
             >Вести историю посещений<small
-              >До 300 адресов. Открытые вкладки сохраняются отдельно.</small
+              >До 300 адресов. Отключение не удаляет ранее записанную историю.</small
             ></span
           ><button data-c="record" id="record"></button>
         </div>
@@ -782,8 +791,9 @@
           e.preventDefault();
           let input = f.querySelector("input");
           if (input.value.trim()) {
+            const submitted = input.value;
             input.blur();
-            send("go:" + input.value);
+            send("go:" + submitted);
           }
         }),
     );
@@ -794,6 +804,9 @@
       }
     };
     addr.onfocus = () => addr.select();
+    addr.onblur = () => {
+      if (state) addr.value = state.tabs[state.active].url;
+    };
     $("#delay").onchange = (e) => send("delay:" + e.target.value);
     function cross(cmd) {
       let x = document.createElement("span");
@@ -858,7 +871,7 @@
       document
         .querySelectorAll(".rail button")
         .forEach((b) => b.classList.toggle("selected", s.menu && b.dataset.c === "menu:" + s.menu));
-      for (let k of ["light", "block", "record", "passwords", "extensions", "updates"]) {
+      for (let k of ["light", "block", "restore", "record", "passwords", "extensions", "updates"]) {
         let b = $("#" + k);
         b.classList.toggle("enabled", s[k]);
         b.textContent = s[k] ? "Вкл" : "Выкл";
@@ -892,8 +905,8 @@
       let t = s.tabs[s.active],
         home = !t.url,
         change = state?.active !== s.active;
-      if (change || state?.tabs[state.active]?.url !== t.url) addr.value = t.url;
-      if (change) $("#search input").value = "";
+      if (change || document.activeElement !== addr || !addr.value) addr.value = t.url;
+      if (change || !home) $("#search input").value = "";
       document.body.classList.toggle("panel", s.panel);
       $("aside").hidden = !s.panel;
       $("main").hidden = !home || !!s.menu;

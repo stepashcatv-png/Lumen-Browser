@@ -47,6 +47,7 @@ struct Slot {
     ticket: u64,
     busy: bool,
     blocked: bool,
+    last_check: Option<Instant>,
 }
 impl Default for Slot {
     fn default() -> Self {
@@ -57,6 +58,7 @@ impl Default for Slot {
             ticket: 0,
             busy: false,
             blocked: false,
+            last_check: None,
         }
     }
 }
@@ -106,14 +108,14 @@ impl Browser {
         let i = self.i();
         let tasks = if self.menu == "tasks" {
             let mut rows = native::processes(&self.bar);
-            if self.ext_active {
-                if let Some(view) = self.slots.iter().find_map(|s| s.view.as_ref()) {
-                    rows.extend(
-                        native::processes(view)
-                            .into_iter()
-                            .filter(|r| r.0 != std::process::id() as i32),
-                    );
-                }
+            if self.ext_active
+                && let Some(view) = self.slots.iter().find_map(|s| s.view.as_ref())
+            {
+                rows.extend(
+                    native::processes(view)
+                        .into_iter()
+                        .filter(|r| r.0 != std::process::id() as i32),
+                );
             }
             rows
         } else {
@@ -132,6 +134,7 @@ impl Browser {
             "update":self.update,
             "version":env!("CARGO_PKG_VERSION"),
             "record":self.session.record,
+            "restore":self.session.restore,
             "history":if self.menu=="history"{&self.session.history[..]}else{&[]},
             "tabs":self.session.tabs,
             "active":i,
@@ -251,6 +254,7 @@ impl Browser {
         self.session.active = i;
         self.slots[i].ticket += 1;
         self.slots[i].blocked = false;
+        self.slots[i].last_check = None;
         self.layout();
         if self.slots[i].view.is_none() && self.make().is_err() {
             self.notice("Не удалось открыть страницу")
@@ -290,12 +294,21 @@ impl Browser {
             self.slots.push(Slot::default());
             self.session.tabs.push(Entry::default());
         }
-        self.show((i - usize::from(n < i)).min(self.slots.len() - 1))
+        if n != i {
+            self.session.active = i - usize::from(n < i);
+            self.sync();
+            self.save();
+        } else {
+            self.show(i.min(self.slots.len() - 1))
+        }
     }
     fn navigate(&mut self, url: String) {
         let i = self.i();
         if let Some(v) = &self.slots[i].view {
-            let _ = v.load_url(&url);
+            if v.load_url(&url).is_err() {
+                self.notice("Не удалось открыть адрес");
+                return;
+            }
             let _ = v.focus();
         } else {
             self.session.tabs[i].url = url;
@@ -318,6 +331,16 @@ impl Browser {
             ) {
                 continue;
             }
+            // Avoid waking a protected background renderer every five seconds.
+            if s.busy
+                || (!manual
+                    && s.blocked
+                    && s.last_check
+                        .is_some_and(|t| t.elapsed() < Duration::from_secs(60)))
+            {
+                continue;
+            }
+            s.last_check = Some(Instant::now());
             checked = true;
             if native::audio(v) {
                 s.blocked = true;
@@ -327,9 +350,13 @@ impl Browser {
             let ticket = s.ticket;
             let id = s.id;
             let tx = self.proxy.clone();
-            let _=v.evaluate_script_with_callback("(()=>!window.__lumenEdited && !document.querySelector('[contenteditable=true]:focus') && ![...document.querySelectorAll('audio,video')].some(m=>!m.paused&&!m.ended) && ![...document.querySelectorAll('textarea,input')].some(e=>e.value!==e.defaultValue && e.type!=='hidden'))()",move|res|{
- let _=tx.send_event(Action::Checked(id,ticket,res=="true"));
- });
+            if v.evaluate_script_with_callback(include_str!("can_sleep.js"), move |res| {
+                let _ = tx.send_event(Action::Checked(id, ticket, res == "true"));
+            })
+            .is_err()
+            {
+                s.blocked = true;
+            }
         }
         if manual {
             self.notice(if checked {
@@ -374,6 +401,10 @@ impl Browser {
             Action::Loaded(id, done) => {
                 if let Some(n) = self.find(id) {
                     self.slots[n].busy = !done;
+                    if !done {
+                        self.slots[n].ticket += 1;
+                        self.slots[n].blocked = false;
+                    }
                     self.sync();
                     if done {
                         if self.session.record && !self.private {
@@ -400,6 +431,7 @@ impl Browser {
                 if let Some(n) = self.find(id)
                     && n != self.i()
                     && self.slots[n].ticket == ticket
+                    && !self.slots[n].busy
                     && !self.session.tabs[n].keep
                 {
                     let s = &mut self.slots[n];
@@ -431,7 +463,33 @@ impl Browser {
         match cmd {
             #[cfg(feature = "smoke")]
             "start-smoke" => {
-                let _ = self.bar.evaluate_script(include_str!("smoke.js"));
+                let script = if std::env::args().any(|a| a == "--sites") {
+                    include_str!("sites.js")
+                } else {
+                    include_str!("smoke.js")
+                };
+                let _ = self.bar.evaluate_script(script);
+            }
+            #[cfg(feature = "smoke")]
+            "sample" => {
+                if let Some(view) = &self.slots[i].view {
+                    let proxy = self.proxy.clone();
+                    let seq = n;
+                    let _ = view.evaluate_script_with_callback(
+                        include_str!("sample.js"),
+                        move |value| {
+                            let _ = proxy.send_event(Action::Cmd(format!(
+                                "report:{{\"seq\":{seq},\"value\":{value}}}"
+                            )));
+                        },
+                    );
+                }
+            }
+            #[cfg(feature = "smoke")]
+            "report" => {
+                if let Ok(v) = serde_json::from_str::<serde_json::Value>(arg) {
+                    let _ = self.bar.evaluate_script(&format!("window.sample={v}"));
+                }
             }
             "ready" => {
                 self.sync();
@@ -545,7 +603,28 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let session = if private {
         Session::default()
     } else {
-        Session::load(&path)?
+        match Session::load(&path) {
+            Ok(session) => session,
+            Err(e) => {
+                let backup = root.join(format!(
+                    "unreadable-{}-{}.bin",
+                    std::process::id(),
+                    std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)?
+                        .as_secs()
+                ));
+                if !tools::confirm(
+                    "Не удалось прочитать сохранённую сессию. Сохранить исходный файл под именем unreadable-… в папке профиля и запустить Lumen с новыми настройками? При отказе файлы останутся без изменений.",
+                ) {
+                    return Ok(());
+                }
+                if backup.exists() {
+                    return Err(e.into());
+                }
+                std::fs::rename(&path, backup)?;
+                Session::default()
+            }
+        }
     };
     let events = EventLoopBuilder::<Action>::with_user_event().build();
     let win = WindowBuilder::new()

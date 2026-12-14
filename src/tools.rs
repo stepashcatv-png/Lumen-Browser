@@ -1,7 +1,7 @@
 use crate::{Action, Browser, Entry, Proxy, model::web, native};
 use rfd::{FileDialog, MessageButtons, MessageDialog, MessageDialogResult};
 use std::time::Duration;
-fn confirm(message: &str) -> bool {
+pub(crate) fn confirm(message: &str) -> bool {
     MessageDialog::new()
         .set_title("Lumen")
         .set_description(message)
@@ -84,6 +84,7 @@ impl Browser {
                 self.session.block = !self.session.block;
                 self.filter.set(self.session.block)
             }
+            "restore" if !self.private => self.session.restore = !self.session.restore,
             "record" if !self.private => self.session.record = !self.session.record,
             "clearhistory" => {
                 self.session.history.clear();

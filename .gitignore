@@ -11,6 +11,6 @@
 *.pfx
 *.json
 /WebView/
-/Tests*/
+/Tests-v2/
 .vscode/
 .idea/

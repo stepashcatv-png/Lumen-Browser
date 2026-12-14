@@ -5715,7 +5715,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ======================================================================
-lumen 0.2.0    MIT
+lumen 0.2.1    MIT
 
 MIT License
 

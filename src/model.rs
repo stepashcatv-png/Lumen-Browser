@@ -15,6 +15,7 @@ pub struct Entry {
 pub struct Session {
     pub history: Vec<Entry>,
     pub record: bool,
+    pub restore: bool,
     pub light: bool,
     pub block: bool,
     pub passwords: bool,
@@ -31,6 +32,7 @@ impl Default for Session {
             tabs: vec![Entry::default()],
             history: vec![],
             record: false,
+            restore: true,
             light: false,
             block: true,
             passwords: false,
@@ -50,32 +52,52 @@ pub fn web(s: &str) -> bool {
             && u.password().is_none()
     })
 }
-pub fn destination(s: &str) -> Option<String> {
-    let s = s.trim();
-    if s.is_empty() || s.len() > 16384 {
+pub fn destination(input: &str) -> Option<String> {
+    let s = input.trim();
+    if s.is_empty() || s.len() > 16384 || s.chars().any(char::is_control) {
         return None;
     }
-    if s.contains("://") {
+    let lower = s.to_ascii_lowercase();
+    // Never fall back to web search for paths, malformed web URLs or app links.
+    if s.starts_with(['/', '\\'])
+        || s.starts_with("~/")
+        || s.starts_with("./")
+        || s.starts_with("../")
+        || s.starts_with(".\\")
+        || s.starts_with("..\\")
+        || (s.as_bytes().get(1) == Some(&b':') && s.as_bytes()[0].is_ascii_alphabetic())
+    {
+        return None;
+    }
+    if lower.starts_with("https://") || lower.starts_with("http://") {
         return web(s).then(|| Url::parse(s).unwrap().to_string());
     }
+    let authority = lower.split(['/', '?', '#']).next()?;
+    let host = authority.split(':').next()?;
+    let looks_local = host == "localhost"
+        || host == "127.0.0.1"
+        || authority == "[::1]"
+        || authority.starts_with("[::1]:");
     if !s.contains(char::is_whitespace)
-        && (s.contains('.') || s.starts_with("localhost") || s.starts_with('['))
+        && (looks_local || host.contains('.') || host.starts_with('['))
     {
-        let scheme =
-            if s.starts_with("localhost:") || s == "localhost" || s.starts_with("127.0.0.1:") {
-                "http"
-            } else {
-                "https"
-            };
-        let address = format!("{scheme}://{s}");
-        if web(&address) {
-            return Some(Url::parse(&address).unwrap().to_string());
+        if authority.contains('@') {
+            return None;
         }
+        let scheme = if looks_local { "http" } else { "https" };
+        let address = format!("{scheme}://{s}");
+        return web(&address).then(|| Url::parse(&address).unwrap().to_string());
     }
-    if s.starts_with("file:")
-        || s.starts_with("data:")
-        || s.starts_with("javascript:")
-        || s.contains('@') && !s.contains(char::is_whitespace)
+    if s.contains("://") || s.contains('@') && !s.contains(char::is_whitespace) {
+        return None;
+    }
+    if let Some((prefix, rest)) = lower.split_once(':')
+        && !prefix.contains(char::is_whitespace)
+        && (!rest.starts_with(char::is_whitespace)
+            || matches!(
+                prefix,
+                "file" | "data" | "javascript" | "mailto" | "http" | "https" | "blob" | "about"
+            ))
     {
         return None;
     }
@@ -87,16 +109,17 @@ pub fn destination(s: &str) -> Option<String> {
 }
 impl Session {
     pub fn load(path: &Path) -> std::io::Result<Self> {
-        if !path.exists() {
-            return Ok(Self::default());
-        }
-        let bytes = std::fs::read(path)?;
+        let bytes = match std::fs::read(path) {
+            Ok(b) => b,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Self::default()),
+            Err(e) => return Err(e),
+        };
         let mut s: Self = serde_json::from_slice(&crate::privacy::protect(&bytes, false)?)?;
         s.history.retain(|e| web(&e.url));
         s.history.truncate(300);
         for t in &mut s.tabs {
             t.group = t.group.min(3);
-            if !web(&t.url) {
+            if !t.url.is_empty() && !web(&t.url) {
                 *t = Entry::default()
             }
         }
@@ -112,10 +135,21 @@ impl Session {
     }
     pub fn save(&self, path: &Path) -> std::io::Result<()> {
         let tmp = path.with_extension("tmp");
-        std::fs::write(
-            &tmp,
-            crate::privacy::protect(&serde_json::to_vec(self)?, true)?,
-        )?;
+        // Serialise a redacted snapshot without changing the open tabs.
+        let data = if self.restore {
+            serde_json::to_vec(self)?
+        } else {
+            let mut snapshot = serde_json::to_value(self)?;
+            snapshot["tabs"] = serde_json::json!([Entry::default()]);
+            snapshot["active"] = serde_json::json!(0);
+            serde_json::to_vec(&snapshot)?
+        };
+        use std::io::Write;
+        let encrypted = crate::privacy::protect(&data, true)?;
+        let mut f = std::fs::File::create(&tmp)?;
+        f.write_all(&encrypted)?;
+        f.sync_all()?;
+        drop(f);
         std::fs::rename(tmp, path)
     }
 }
@@ -142,6 +176,80 @@ mod tests {
         assert!(!web("javascript:alert(1)"));
         assert!(!web("file:///C:/test"));
         assert!(destination("https://user:pass@host/").is_none());
+    }
+    #[test]
+    fn local_paths_and_non_web_schemes_never_become_search_queries() {
+        for value in [
+            r"C:\My Documents\report.docx",
+            r"\\server\share\secret",
+            "MAILTO:me@example.com",
+            "DaTa:text/plain,private",
+            "about:blank",
+            "blob:https://example.com/id",
+            "custom:secret",
+            "https://name:secret@example.com",
+            "name:secret@example.com",
+            "invalid.host:abc",
+            "file:/local folder/test",
+            "/home/user/private.txt",
+            "a\nb",
+        ] {
+            assert_eq!(destination(value), None, "{value}");
+        }
+    }
+    #[test]
+    fn address_bar_handles_local_development() {
+        assert_eq!(
+            destination("localhost:8080/a").as_deref(),
+            Some("http://localhost:8080/a")
+        );
+        assert_eq!(
+            destination("[::1]:8000").as_deref(),
+            Some("http://[::1]:8000/")
+        );
+        assert_eq!(
+            destination("127.0.0.1").as_deref(),
+            Some("http://127.0.0.1/")
+        );
+        assert_eq!(
+            destination("example.org:8080/a").as_deref(),
+            Some("https://example.org:8080/a")
+        );
+        assert!(
+            destination("rust: примеры")
+                .unwrap()
+                .starts_with("https://www.google.com/search?")
+        );
+    }
+    #[test]
+    fn blank_tab_group_survives_restart() {
+        let file = std::env::temp_dir().join(format!("lumen-{}-blank.bin", std::process::id()));
+        let mut s = Session::default();
+        s.tabs[0].group = 3;
+        s.save(&file).unwrap();
+        let loaded = Session::load(&file).unwrap();
+        let _ = std::fs::remove_file(file);
+        assert_eq!(loaded.tabs[0].group, 3);
+    }
+    #[test]
+    fn opt_out_does_not_save_open_tabs() {
+        let path = std::env::temp_dir().join(format!("lumen-{}-restore.bin", std::process::id()));
+        let mut s = Session {
+            restore: false,
+            ..Default::default()
+        };
+        s.tabs[0].url = "https://example.com/?secret=sample".into();
+        s.bookmarks.push(Entry {
+            url: "https://example.org/".into(),
+            ..Default::default()
+        });
+        s.save(&path).unwrap();
+        let data = Session::load(&path).unwrap();
+        let _ = std::fs::remove_file(path);
+        assert!(data.tabs[0].url.is_empty());
+        assert!(!data.restore);
+        assert_eq!(s.bookmarks, data.bookmarks);
+        assert!(!s.tabs[0].url.is_empty());
     }
     #[test]
     fn policy() {

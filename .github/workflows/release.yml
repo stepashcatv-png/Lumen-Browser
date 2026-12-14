@@ -25,6 +25,8 @@ jobs:
           rustc -Vv
           $version = (cargo metadata --no-deps --format-version 1 --locked | ConvertFrom-Json).packages[0].version
           if ("v$version" -ne $env:GITHUB_REF_NAME) { throw 'Tag and Cargo.toml differ' }
+          node tests/sleep.mjs
+          if ($LASTEXITCODE) { throw 'Discard guard failed' }
           cargo test --locked --release
           if ($LASTEXITCODE) { throw 'Tests failed' }
           cargo build --locked --release
@@ -39,4 +41,4 @@ jobs:
       - name: Publish the attested binary
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$env:GITHUB_REF_NAME" Lumen-Browser.exe SHA256SUMS.txt --verify-tag --title "Lumen Browser $env:GITHUB_REF_NAME · Windows x64" --notes-file RELEASE.md
+        run: gh release create "$env:GITHUB_REF_NAME" Lumen-Browser.exe SHA256SUMS.txt THIRD_PARTY_NOTICES.txt --verify-tag --title "Lumen Browser $env:GITHUB_REF_NAME · Windows x64" --notes-file RELEASE.md

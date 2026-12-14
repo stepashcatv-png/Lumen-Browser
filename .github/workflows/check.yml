@@ -13,5 +13,7 @@ jobs:
         with:
           persist-credentials: false
       - run: cargo fmt --check
+      - run: node tests/sleep.mjs
+      - run: cargo clippy --locked --release --all-targets --all-features -- -D warnings
       - run: cargo test --locked --release
       - run: cargo build --locked --release
