@@ -25,8 +25,7 @@ use wry::{
     WebViewExtWindows,
     dpi::{PhysicalPosition, PhysicalSize as Size},
 };
-const INPUT_GUARD: &str =
-    "window.addEventListener('input',e=>{if(e.isTrusted)window.__lumenEdited=true},true);";
+const INPUT_GUARD: &str = include_str!("input_guard.js");
 type Proxy = EventLoopProxy<Action>;
 enum Action {
     Notice(&'static str),
@@ -182,7 +181,7 @@ impl Browser {
         };
         self.win.set_title(&format!("{title} — Lumen{mode}"));
         #[cfg(feature = "smoke")]
-        if std::env::args().any(|a| a == "--stress") {
+        if std::env::args().any(|a| a == "--stress" || a == "--bench") {
             self.win.set_title(&format!(
                 "Lumen test {}/{}",
                 self.slots.iter().filter(|s| s.view.is_some()).count(),
@@ -344,6 +343,11 @@ impl Browser {
         let count = self.slots.iter().filter(|s| s.view.is_some()).count();
         let i = self.i();
         let mut checked = false;
+        if !manual
+            && (self.session.delay == 0 || count == usize::from(self.slots[i].view.is_some()))
+        {
+            return;
+        }
         let mut budget = if self.session.limit == 0 {
             0
         } else {
@@ -505,6 +509,8 @@ impl Browser {
                 }
                 let script = if std::env::args().any(|a| a == "--sites") {
                     include_str!("sites.js")
+                } else if std::env::args().any(|a| a == "--bench") {
+                    include_str!("bench.js")
                 } else {
                     include_str!("smoke.js")
                 };
@@ -602,7 +608,7 @@ impl Browser {
                 self.sync()
             }
             "sweep" => self.sweep(true),
-            "delay" if [0, 30, 120, 600].contains(&n) => {
+            "delay" if [0, 5, 30, 120, 600].contains(&n) => {
                 self.session.delay = n as u64;
                 for s in &mut self.slots {
                     s.ticket += 1;
@@ -715,6 +721,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     if private && !native::inprivate(&bar) {
         return Err("InPrivate unavailable".into());
     }
+    let _ = bar.set_memory_usage_level(MemoryUsageLevel::Low);
     native::passwords(&bar, false)?;
     native::wire(&bar, proxy.clone(), None)?;
     let slots = (0..session.tabs.len()).map(|_| Slot::default()).collect();

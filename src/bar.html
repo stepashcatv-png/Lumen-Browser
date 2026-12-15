@@ -655,6 +655,7 @@
   <aside hidden>
     <label for="delay">Выгружать через</label
     ><select id="delay" title="Настройка лимита страниц находится в меню Lumen">
+      <option value="5">5 секунд · Эко</option>
       <option value="30">30 секунд</option>
       <option value="120">2 минуты</option>
       <option value="600">10 минут</option>
@@ -686,7 +687,8 @@
         <span
           >Целевое число загруженных страниц<small
             >Сверх лимита сначала выгружаются самые старые фоновые вкладки после 10 секунд бездействия.
-            Защищённые остаются в памяти. Общий таймер действует отдельно.</small
+            Защищённые остаются в памяти. В режиме «5 секунд · Эко» таймер выгружает все доступные фоновые
+            страницы независимо от лимита. При возврате они загружаются заново.</small
           ></span
         ><select id="limit">
           <option value="1">1</option>
@@ -929,7 +931,7 @@
       { passive: false },
     );
     const addr = $("#url");
-    let state, timer;
+    let state, timer, lastFilter;
     function focusUrl() {
       addr.focus();
       addr.select();
@@ -1021,7 +1023,7 @@
     function dashboard(s) {
       setMaximized(s.maximized);
       $("#limit").value = s.limit;
-      $("#limit").disabled = !s.delay;
+      $("#limit").disabled = !s.delay || s.delay === 5;
       document.documentElement.classList.toggle("light", s.light);
       $("#mode").hidden = !s.private;
       $("#desk").hidden = !s.menu;
@@ -1075,54 +1077,70 @@
       $("#all").hidden = filter < 0;
       let strip = $("#tabs");
       let pos = strip.scrollLeft;
-      strip.replaceChildren(
-        ...s.tabs.map((v, i) => {
-          let b = document.createElement("button"),
-            sleep = v.url && !s.live[i];
-          b.className = i === s.active ? "on" : sleep ? "asleep" : "";
-          b.classList.add("group" + v.group);
-          b.hidden = filter >= 0 && filter !== v.group && i !== s.active;
-          b.draggable = true;
-          b.ondragstart = (e) => {
-            drag = i;
-            e.dataTransfer.setData("text/plain", String(i));
-            e.dataTransfer.effectAllowed = "move";
-          };
-          b.ondragover = (e) => {
-            if (drag >= 0) e.preventDefault();
-          };
-          b.ondrop = (e) => {
-            e.preventDefault();
-            if (drag >= 0) send("move:" + drag + "," + i);
-            drag = -1;
-          };
-          b.ondragend = () => (drag = -1);
-          b.dataset.c = "tab:" + i;
-          b.title =
-            (sleep
-              ? "Выгружена · "
-              : v.keep
-                ? "Закреплена в памяти · "
-                : s.blocked[i]
-                  ? "Защищена от выгрузки · "
-                  : "") + (v.title || v.url || "Новая вкладка");
-          b.append(
-            icon(
-              v.keep || s.blocked[i] ? "pin" : sleep ? "moon" : s.busy[i] ? "load" : v.url ? "globe" : "home",
-            ),
-            label(v),
-            cross("close:" + i),
-          );
-          b.lastChild.title = "Закрыть вкладку";
-          b.onauxclick = (e) => {
-            if (e.button === 1) send("close:" + i);
-          };
-          return b;
-        }),
-      );
+      const refreshAll = filter !== lastFilter;
+      lastFilter = filter;
+      for (const [i, v] of s.tabs.entries()) {
+        const old = state?.tabs[i];
+        if (
+          !refreshAll &&
+          old &&
+          old.url === v.url &&
+          old.title === v.title &&
+          old.keep === v.keep &&
+          old.group === v.group &&
+          (state.active === i) === (s.active === i) &&
+          state.live[i] === s.live[i] &&
+          state.blocked[i] === s.blocked[i] &&
+          state.busy[i] === s.busy[i]
+        )
+          continue;
+        let b = document.createElement("button"),
+          sleep = v.url && !s.live[i];
+        b.className = i === s.active ? "on" : sleep ? "asleep" : "";
+        b.classList.add("group" + v.group);
+        b.hidden = filter >= 0 && filter !== v.group && i !== s.active;
+        b.draggable = true;
+        b.ondragstart = (e) => {
+          drag = i;
+          e.dataTransfer.setData("text/plain", String(i));
+          e.dataTransfer.effectAllowed = "move";
+        };
+        b.ondragover = (e) => {
+          if (drag >= 0) e.preventDefault();
+        };
+        b.ondrop = (e) => {
+          e.preventDefault();
+          if (drag >= 0) send("move:" + drag + "," + i);
+          drag = -1;
+        };
+        b.ondragend = () => (drag = -1);
+        b.dataset.c = "tab:" + i;
+        b.title =
+          (sleep
+            ? "Выгружена · "
+            : v.keep
+              ? "Закреплена в памяти · "
+              : s.blocked[i]
+                ? "Защищена от выгрузки · "
+                : "") + (v.title || v.url || "Новая вкладка");
+        b.append(
+          icon(
+            v.keep || s.blocked[i] ? "pin" : sleep ? "moon" : s.busy[i] ? "load" : v.url ? "globe" : "home",
+          ),
+          label(v),
+          cross("close:" + i),
+        );
+        b.lastChild.title = "Закрыть вкладку";
+        b.onauxclick = (e) => {
+          if (e.button === 1) send("close:" + i);
+        };
+        if (strip.children[i]) strip.children[i].replaceWith(b);
+        else strip.append(b);
+      }
+      while (strip.children.length > s.tabs.length) strip.lastElementChild.remove();
       strip.scrollLeft = pos;
       if (change) strip.children[s.active].scrollIntoView({ inline: "nearest", block: "nearest" });
-      $("#eco span").textContent = "В памяти: " + s.live.filter(Boolean).length;
+      $("#eco span").textContent = (s.delay === 5 ? "Эко: " : "В памяти: ") + s.live.filter(Boolean).length;
       $("#eco").classList.toggle("lit", s.delay > 0);
       $("#delay").value = s.delay;
       $("#keep span").textContent = t.keep ? "Всегда в памяти" : "Оставить в памяти";

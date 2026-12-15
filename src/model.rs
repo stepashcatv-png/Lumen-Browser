@@ -130,7 +130,7 @@ impl Session {
             s.tabs.push(Entry::default())
         }
         s.active = s.active.min(s.tabs.len() - 1);
-        if ![0, 30, 120, 600].contains(&s.delay) {
+        if ![0, 5, 30, 120, 600].contains(&s.delay) {
             s.delay = 120
         }
         if !matches!(s.limit, 0 | 1 | 3 | 6 | 10) {
@@ -171,6 +171,13 @@ pub fn eligible(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn fast_sleep_respects_grace_and_pins() {
+        assert!(!eligible(false, false, 5, 4, true, false));
+        assert!(eligible(false, false, 5, 5, false, false));
+        assert!(!eligible(true, false, 5, 50, true, false));
+        assert!(!eligible(false, true, 5, 50, true, false));
+    }
     #[test]
     fn urls() {
         assert_eq!(
