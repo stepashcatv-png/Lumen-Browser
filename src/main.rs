@@ -27,6 +27,8 @@ use wry::{
 };
 const INPUT_GUARD: &str = include_str!("input_guard.js");
 type Proxy = EventLoopProxy<Action>;
+mod idle;
+use idle::Reason;
 enum Action {
     Notice(&'static str),
     Update(String),
@@ -34,7 +36,7 @@ enum Action {
     Title(u64, String),
     Address(u64, String),
     Popup(u64, String),
-    Checked(u64, u64, bool),
+    Checked(u64, u64, bool, Reason),
     Loaded(u64, bool),
 }
 fn bounds(w: u32, h: u32, top: u32, edge: u32) -> Rect {
@@ -78,6 +80,7 @@ struct Browser {
     slots: Vec<Slot>,
     closed: Vec<Entry>,
     counter: u64,
+    minimized: Option<Instant>,
     panel: bool,
     bar: WebView,
     proxy: Proxy,
@@ -104,7 +107,11 @@ impl Browser {
         (
             bounds(
                 w,
-                if home || !self.menu.is_empty() { h } else { y },
+                if home || self.slots[self.i()].view.is_none() || !self.menu.is_empty() {
+                    h
+                } else {
+                    y
+                },
                 0,
                 edge,
             ),
@@ -112,6 +119,9 @@ impl Browser {
         )
     }
     fn layout(&self) {
+        if self.win.is_minimized() {
+            return;
+        }
         let (a, b) = self.rects();
         let _ = self.bar.set_bounds(a);
         if let Some(v) = &self.slots[self.i()].view {
@@ -153,6 +163,7 @@ impl Browser {
             "history":if self.menu=="history"{&self.session.history[..]}else{&[]},
             "tabs":self.session.tabs,
             "active":i,
+            "idle":self.session.idle,
             "delay":self.session.delay,
             "limit":self.session.limit, "maximized":self.win.is_maximized(),
             "marks":self.session.bookmarks,
@@ -181,7 +192,7 @@ impl Browser {
         };
         self.win.set_title(&format!("{title} — Lumen{mode}"));
         #[cfg(feature = "smoke")]
-        if std::env::args().any(|a| a == "--stress" || a == "--bench") {
+        if std::env::args().any(|a| a == "--load-test" || a == "--stress" || a == "--bench") {
             self.win.set_title(&format!(
                 "Lumen test {}/{}",
                 self.slots.iter().filter(|s| s.view.is_some()).count(),
@@ -279,14 +290,17 @@ impl Browser {
         self.slots[i].ticket += 1;
         self.slots[i].blocked = false;
         self.slots[i].last_check = None;
-        self.layout();
         if self.slots[i].view.is_none() && self.make().is_err() {
             self.notice("Не удалось открыть страницу")
         }
+        self.layout();
         if let Some(v) = &self.slots[i].view {
-            let _ = v.set_memory_usage_level(MemoryUsageLevel::Normal);
-            let _ = v.set_visible(true);
-            let _ = v.focus();
+            let _ = v.set_memory_usage_level(self.memory_target());
+            if self.win.is_minimized() {
+                let _ = v.set_visible(false);
+            } else {
+                let _ = v.focus();
+            }
         }
         self.sync();
         if self.session.tabs[i].url.is_empty() {
@@ -391,7 +405,12 @@ impl Browser {
             let id = s.id;
             let tx = self.proxy.clone();
             if v.evaluate_script_with_callback(include_str!("can_sleep.js"), move |res| {
-                let _ = tx.send_event(Action::Checked(id, ticket, res == "true"));
+                let _ = tx.send_event(Action::Checked(
+                    id,
+                    ticket,
+                    res == "true",
+                    Reason::Background,
+                ));
             })
             .is_err()
             {
@@ -424,7 +443,11 @@ impl Browser {
             Action::Cmd(c) => self.command(&c),
             Action::Title(id, t) => {
                 if let Some(n) = self.find(id) {
-                    self.session.tabs[n].title = t.chars().take(180).collect();
+                    let title: String = t.chars().take(180).collect();
+                    if self.session.tabs[n].title == title {
+                        return;
+                    }
+                    self.session.tabs[n].title = title;
                     self.sync()
                 }
             }
@@ -467,18 +490,30 @@ impl Browser {
                     })
                 }
             }
-            Action::Checked(id, ticket, ok) => {
+            Action::Checked(id, ticket, ok, reason) => {
                 if let Some(n) = self.find(id)
-                    && n != self.i()
+                    && match reason {
+                        Reason::Background => n != self.i(),
+                        Reason::Current => n == self.i(),
+                        Reason::Minimized => {
+                            n == self.i() && self.session.idle && self.win.is_minimized()
+                        }
+                    }
                     && self.slots[n].ticket == ticket
                     && !self.slots[n].busy
                     && !self.session.tabs[n].keep
                 {
                     let s = &mut self.slots[n];
                     if ok && !native::audio(s.view.as_ref().unwrap()) {
-                        *s = Slot::default()
+                        *s = Slot::default();
+                        if n == self.i() {
+                            self.layout()
+                        }
                     } else {
-                        s.blocked = true
+                        s.blocked = true;
+                        if reason == Reason::Current {
+                            self.notice("Страница защищена от выгрузки")
+                        }
                     }
                     self.sync()
                 }
@@ -502,7 +537,36 @@ impl Browser {
         }
         match cmd {
             #[cfg(feature = "smoke")]
+            "test-restore" => self.win.set_minimized(false),
+            #[cfg(feature = "smoke")]
+            "test-finish" => {
+                let _ = self.proxy.send_event(Action::Cmd(format!(
+                    "smoke:live={} minimized={} busy={} title={}",
+                    self.slots[i].view.is_some(),
+                    self.win.is_minimized(),
+                    self.slots[i].busy,
+                    self.session.tabs[i].title
+                )));
+            }
+            #[cfg(feature = "smoke")]
             "start-smoke" => {
+                if self.testing && std::env::args().any(|a| a == "--load-test") {
+                    self.command("idle:on");
+                    self.navigate(format!("http://127.0.0.1:{}/load", stress::serve()));
+                    let tx = self.proxy.clone();
+                    std::thread::spawn(move || {
+                        for (delay, cmd) in [
+                            (12, "minimize"),
+                            (44, "test-restore"),
+                            (3, "refresh"),
+                            (5, "test-finish"),
+                        ] {
+                            std::thread::sleep(Duration::from_secs(delay));
+                            let _ = tx.send_event(Action::Cmd(cmd.into()));
+                        }
+                    });
+                    return;
+                }
                 if std::env::args().any(|a| a == "--stress") {
                     let _ = self.bar.evaluate_script(&stress::script());
                     return;
@@ -607,9 +671,19 @@ impl Browser {
                 self.layout();
                 self.sync()
             }
+            "idle" => {
+                self.session.idle = arg == "on" || (arg.is_empty() && !self.session.idle);
+                self.slots[i].ticket += 1;
+                self.save();
+                self.sync()
+            }
+            "park" => self.check_current(Reason::Current),
             "sweep" => self.sweep(true),
             "delay" if [0, 5, 30, 120, 600].contains(&n) => {
                 self.session.delay = n as u64;
+                if let Some(v) = &self.slots[i].view {
+                    let _ = v.set_memory_usage_level(self.memory_target());
+                }
                 for s in &mut self.slots {
                     s.ticket += 1;
                 }
@@ -741,6 +815,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         slots,
         closed: vec![],
         counter: 0,
+        minimized: None,
         panel: false,
         bar,
         proxy,
@@ -771,6 +846,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 event: WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. },
                 ..
             } => {
+                app.window_state();
                 app.layout();
                 let _ = app.bar.evaluate_script(&format!(
                     "window.setMaximized?.({})",
@@ -793,8 +869,12 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         }
         if Instant::now() >= tick {
             tick = Instant::now() + Duration::from_secs(5);
-            if app.menu == "tasks" {
+            if app.menu == "tasks" && !app.win.is_minimized() {
                 app.sync()
+            }
+            app.window_state();
+            if app.session.idle && app.minimized.is_some_and(|t| t.elapsed().as_secs() >= 30) {
+                app.check_current(Reason::Minimized);
             }
             app.sweep(false)
         }

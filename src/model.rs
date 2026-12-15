@@ -23,6 +23,7 @@ pub struct Session {
     pub updates: bool,
     pub tabs: Vec<Entry>,
     pub active: usize,
+    pub idle: bool,
     pub delay: u64,
     pub limit: usize,
     pub bookmarks: Vec<Entry>,
@@ -40,6 +41,7 @@ impl Default for Session {
             extensions: false,
             updates: false,
             active: 0,
+            idle: false,
             delay: 120,
             limit: 3,
             bookmarks: vec![],
@@ -232,6 +234,17 @@ mod tests {
                 .unwrap()
                 .starts_with("https://www.google.com/search?")
         );
+    }
+    #[test]
+    fn unloading_current_page_is_opt_in() {
+        let session: Session = serde_json::from_str(r#"{"delay":5}"#).unwrap();
+        assert!(!session.idle);
+        let enabled = Session {
+            idle: true,
+            ..session
+        };
+        let saved = serde_json::to_string(&enabled).unwrap();
+        assert!(serde_json::from_str::<Session>(&saved).unwrap().idle);
     }
     #[test]
     fn blank_tab_group_survives_restart() {

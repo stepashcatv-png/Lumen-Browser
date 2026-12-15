@@ -325,7 +325,37 @@
       padding: 3px 6px;
       border-radius: 6px;
     }
+    #parked {
+      display: grid;
+      justify-items: center;
+      align-content: center;
+      gap: 16px;
+      height: calc(100vh - 146px);
+      padding: 0 24px;
+      text-align: center;
+    }
+    #parked strong {
+      font-size: 22px;
+    }
+    #parked span {
+      max-width: 90%;
+      overflow-wrap: anywhere;
+      opacity: 0.8;
+    }
+    #parked button {
+      background: #9eebca;
+      color: #132822;
+      padding: 0 20px;
+    }
+    @media (max-width: 920px) {
+      aside label {
+        display: none;
+      }
+    }
     @media (max-width: 780px) {
+      #keep span {
+        display: none;
+      }
       #eco span,
       aside label {
         display: none;
@@ -669,10 +699,20 @@
     >
       Выгрузить фоновые
     </button>
+    <button
+      id="park"
+      data-c="park"
+      title="Выгрузить текущую страницу. Состояние и история переходов будут потеряны."
+    >
+      Выгрузить эту
+    </button>
     <button data-c="keep" id="keep" data-i="pin" title="Запретить выгрузку этой вкладки"><span></span></button
     ><button data-c="panel" data-i="x" title="Закрыть"></button>
   </aside>
   <div id="notice" hidden></div>
+  <section id="parked" hidden>
+    <strong>Страница выгружена</strong><span></span><button data-c="refresh">Загрузить снова</button>
+  </section>
   <div id="desk" hidden>
     <div class="rail">
       <button data-c="menu:settings">Настройки</button><button data-c="menu:history">История</button
@@ -683,6 +723,14 @@
       <h2>Настройки</h2>
       <p class="desc">Lumen <span id="version"></span> · Windows</p>
       <h3>Окно и вкладки</h3>
+      <div class="pref">
+        <span
+          >Выгружать текущую страницу при сворачивании<small
+            >Через 30 секунд в свёрнутом окне. При возврате нажмите «Загрузить снова». Состояние страницы и
+            история переходов сбросятся. Для важных вкладок выберите «Оставить в памяти».</small
+          ></span
+        ><button data-c="idle" id="idle"></button>
+      </div>
       <div class="pref">
         <span
           >Целевое число загруженных страниц<small
@@ -1033,7 +1081,7 @@
       document
         .querySelectorAll(".rail button")
         .forEach((b) => b.classList.toggle("selected", s.menu && b.dataset.c === "menu:" + s.menu));
-      for (let k of ["light", "block", "restore", "record", "passwords", "extensions", "updates"]) {
+      for (let k of ["idle", "light", "block", "restore", "record", "passwords", "extensions", "updates"]) {
         let b = $("#" + k);
         b.classList.toggle("enabled", s[k]);
         b.textContent = s[k] ? "Вкл" : "Выкл";
@@ -1072,6 +1120,10 @@
       document.body.classList.toggle("panel", s.panel);
       $("aside").hidden = !s.panel;
       $("main").hidden = !home || !!s.menu;
+      const parked = !home && !s.live[s.active];
+      $("#parked").hidden = !parked || !!s.menu;
+      $("#parked span").textContent = parked ? t.title || t.url : "";
+      $("#park").disabled = home || parked || t.keep || s.busy[s.active];
       $("#status").replaceChildren(icon(home ? "search" : "globe"));
       let filter = Number($("#only").value);
       $("#all").hidden = filter < 0;
@@ -1145,7 +1197,7 @@
       $("#delay").value = s.delay;
       $("#keep span").textContent = t.keep ? "Всегда в памяти" : "Оставить в памяти";
       $("#keep").classList.toggle("lit", t.keep);
-      $("#keep").disabled = home;
+      $("#keep").disabled = home || parked;
       $("#star").disabled = home;
       let marked = s.marks.some((m) => m.url === t.url);
       $("#star").classList.toggle("lit", marked);

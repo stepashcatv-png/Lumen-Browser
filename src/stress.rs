@@ -4,6 +4,10 @@ use std::{
     net::TcpListener,
 };
 pub fn script() -> String {
+    let port = serve();
+    include_str!("stress.js").replace("PORT", &port.to_string())
+}
+pub fn serve() -> u16 {
     let server = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = server.local_addr().unwrap().port();
     std::thread::spawn(move || {
@@ -14,7 +18,14 @@ pub fn script() -> String {
                 if conn.read(&mut buf).unwrap_or(0) == 0 {
                     return;
                 }
-                let body = r#"<!doctype html><meta charset=utf-8><title>Fixture</title><p>Local test</p><script>window.block=new Uint8Array(1024*1024).fill(42);document.title="Page "+location.pathname.slice(1)</script>"#;
+                let body = if buf.starts_with(b"GET /load ") {
+                    r#"<!doctype html><title>Load test</title><p>Local test</p><script>
+                    window.block=new Uint8Array(96*1024*1024).fill(42);
+                    setInterval(()=>{let end=performance.now()+4;while(performance.now()<end){}},40)
+                    </script>"#
+                } else {
+                    r#"<!doctype html><meta charset=utf-8><title>Fixture</title><p>Local test</p><script>window.block=new Uint8Array(1024*1024).fill(42);document.title="Page "+location.pathname.slice(1)</script>"#
+                };
                 let _ = write!(
                     conn,
                     "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}",
@@ -23,5 +34,5 @@ pub fn script() -> String {
             });
         }
     });
-    include_str!("stress.js").replace("PORT", &port.to_string())
+    port
 }

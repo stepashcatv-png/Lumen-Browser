@@ -12,6 +12,9 @@
       await run("restore");
       if (state.restore || $("#restore").textContent !== "Выкл") throw Error("restore settings");
     }
+    await run("idle");
+    if (!state.idle || $("#idle").textContent !== "Вкл") throw Error("idle mode");
+    await run("idle");
     await run("theme");
     if (!state.light) throw Error("theme");
     await run("menu:tasks");
@@ -34,6 +37,18 @@
         "address mismatch " +
           JSON.stringify([input.value, state.tabs[0].url, document.hasFocus(), document.activeElement.id]),
       );
+    await run("panel");
+    await run("keep");
+    await run("park");
+    if (!state.live[0]) throw Error("park pin");
+    await run("keep");
+    $("#park").click();
+    await wait(800);
+    if (state.live[0] || $("#parked").hidden) throw Error("park");
+    $("#parked button").click();
+    await wait(900);
+    if (!state.live[0] || !$("#parked").hidden) throw Error("unpark");
+    await run("panel");
     await run("group:2");
     await run("bookmark");
     await run("keep");
