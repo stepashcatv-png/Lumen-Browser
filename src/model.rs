@@ -24,6 +24,7 @@ pub struct Session {
     pub tabs: Vec<Entry>,
     pub active: usize,
     pub delay: u64,
+    pub limit: usize,
     pub bookmarks: Vec<Entry>,
 }
 impl Default for Session {
@@ -40,6 +41,7 @@ impl Default for Session {
             updates: false,
             active: 0,
             delay: 120,
+            limit: 3,
             bookmarks: vec![],
         }
     }
@@ -130,6 +132,9 @@ impl Session {
         s.active = s.active.min(s.tabs.len() - 1);
         if ![0, 30, 120, 600].contains(&s.delay) {
             s.delay = 120
+        }
+        if !matches!(s.limit, 0 | 1 | 3 | 6 | 10) {
+            s.limit = 3;
         }
         Ok(s)
     }

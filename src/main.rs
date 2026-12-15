@@ -1,7 +1,11 @@
 #![windows_subsystem = "windows"]
+use tao::platform::windows::{IconExtWindows, WindowBuilderExtWindows};
+
 mod model;
 mod native;
 mod privacy;
+#[cfg(feature = "smoke")]
+mod stress;
 mod tools;
 use model::*;
 use serde_json::json;
@@ -34,9 +38,9 @@ enum Action {
     Checked(u64, u64, bool),
     Loaded(u64, bool),
 }
-fn bounds(w: u32, h: u32, top: u32) -> Rect {
+fn bounds(w: u32, h: u32, top: u32, edge: u32) -> Rect {
     Rect {
-        position: PhysicalPosition::new(0, top as i32).into(),
+        position: PhysicalPosition::new(edge as i32, (top + edge) as i32).into(),
         size: Size::new(w.max(1), h.max(1)).into(),
     }
 }
@@ -89,11 +93,23 @@ impl Browser {
             width: w,
             height: h,
         } = self.win.inner_size();
+        // Leave the native resize border outside both WebView child windows.
+        let edge = if self.win.is_maximized() {
+            0
+        } else {
+            (4. * self.win.scale_factor()).round() as u32
+        };
+        let (w, h) = (w.saturating_sub(2 * edge), h.saturating_sub(2 * edge));
         let y = ((if self.panel { 146.0 } else { 94.0 }) * self.win.scale_factor()).round() as u32;
         let home = self.session.tabs[self.i()].url.is_empty();
         (
-            bounds(w, if home || !self.menu.is_empty() { h } else { y }, 0),
-            bounds(w, h.saturating_sub(y), y),
+            bounds(
+                w,
+                if home || !self.menu.is_empty() { h } else { y },
+                0,
+                edge,
+            ),
+            bounds(w, h.saturating_sub(y), y, edge),
         )
     }
     fn layout(&self) {
@@ -139,6 +155,7 @@ impl Browser {
             "tabs":self.session.tabs,
             "active":i,
             "delay":self.session.delay,
+            "limit":self.session.limit, "maximized":self.win.is_maximized(),
             "marks":self.session.bookmarks,
             "panel":self.panel,
             "live":self.slots.iter().map(|s|s.view.is_some()).collect::<Vec<_>>(),
@@ -164,6 +181,14 @@ impl Browser {
             ""
         };
         self.win.set_title(&format!("{title} — Lumen{mode}"));
+        #[cfg(feature = "smoke")]
+        if std::env::args().any(|a| a == "--stress") {
+            self.win.set_title(&format!(
+                "Lumen test {}/{}",
+                self.slots.iter().filter(|s| s.view.is_some()).count(),
+                self.slots.len()
+            ));
+        }
     }
     fn save(&self) {
         if !self.private && self.session.save(&self.path).is_err() {
@@ -319,14 +344,22 @@ impl Browser {
         let count = self.slots.iter().filter(|s| s.view.is_some()).count();
         let i = self.i();
         let mut checked = false;
-        for (n, s) in self.slots.iter_mut().enumerate() {
+        let mut budget = if self.session.limit == 0 {
+            0
+        } else {
+            count.saturating_sub(self.session.limit)
+        };
+        let mut order: Vec<_> = (0..self.slots.len()).collect();
+        order.sort_by_key(|&n| self.slots[n].since);
+        for n in order {
+            let s = &mut self.slots[n];
             let Some(v) = &s.view else { continue };
             if !eligible(
                 i == n,
                 self.session.tabs[n].keep,
                 self.session.delay,
                 s.since.elapsed().as_secs(),
-                count > 3,
+                budget > 0,
                 manual,
             ) {
                 continue;
@@ -346,6 +379,9 @@ impl Browser {
                 s.blocked = true;
                 continue;
             }
+            // The timeout is independent of the soft limit. Avoid discarding
+            // recent pages once enough old ones have been scheduled.
+            budget = budget.saturating_sub(1);
             s.ticket += 1;
             let ticket = s.ticket;
             let id = s.id;
@@ -463,6 +499,10 @@ impl Browser {
         match cmd {
             #[cfg(feature = "smoke")]
             "start-smoke" => {
+                if std::env::args().any(|a| a == "--stress") {
+                    let _ = self.bar.evaluate_script(&stress::script());
+                    return;
+                }
                 let script = if std::env::args().any(|a| a == "--sites") {
                     include_str!("sites.js")
                 } else {
@@ -496,6 +536,19 @@ impl Browser {
                 if self.session.tabs[i].url.is_empty() {
                     self.focus_url()
                 }
+            }
+            "drag" => {
+                let _ = self.win.drag_window();
+            }
+            "minimize" => self.win.set_minimized(true),
+            "maximize" => self.win.set_maximized(!self.win.is_maximized()),
+            "limit" if matches!(n, 1 | 3 | 6 | 10 | 0) => {
+                self.session.limit = n;
+                for slot in &mut self.slots {
+                    slot.ticket += 1
+                }
+                self.sync();
+                self.save()
             }
             "focus" => self.focus_url(),
             "go" => {
@@ -627,7 +680,14 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         }
     };
     let events = EventLoopBuilder::<Action>::with_user_event().build();
+    let icon = tao::window::Icon::from_resource(1, Some(PhysicalSize::new(32, 32)))?;
+    let large = tao::window::Icon::from_resource(1, Some(PhysicalSize::new(64, 64)))?;
     let win = WindowBuilder::new()
+        .with_window_icon(Some(icon))
+        .with_taskbar_icon(Some(large))
+        .with_decorations(false)
+        .with_undecorated_shadow(true)
+        .with_background_color((16, 21, 25, 255))
         .with_title("Lumen")
         .with_inner_size(LogicalSize::new(1200., 800.))
         .with_min_inner_size(LogicalSize::new(640., 360.))
@@ -703,7 +763,18 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             Event::WindowEvent {
                 event: WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. },
                 ..
-            } => app.layout(),
+            } => {
+                app.layout();
+                let _ = app.bar.evaluate_script(&format!(
+                    "window.setMaximized?.({})",
+                    app.win.is_maximized()
+                ));
+            }
+            Event::UserEvent(Action::Cmd(ref cmd)) if cmd == "quit" => {
+                app.save();
+                *flow = ControlFlow::Exit;
+                return;
+            }
             #[cfg(feature = "smoke")]
             Event::UserEvent(Action::Cmd(ref c)) if c.starts_with("smoke:") => {
                 std::fs::write(root.join("result.txt"), c).unwrap();

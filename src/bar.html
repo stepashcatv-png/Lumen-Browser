@@ -508,16 +508,124 @@
       }
     }
   </style>
+  <style>
+    header {
+      padding: 0 0 0 9px;
+      gap: 4px;
+      position: relative;
+    }
+    #brand {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      padding: 0 13px 0 1px;
+      font-size: 15px;
+      font-weight: 650;
+      letter-spacing: -0.4px;
+    }
+    #brand svg {
+      stroke: none;
+      width: 27px;
+      height: 27px;
+    }
+    #tabs {
+      align-self: flex-end;
+      min-width: 0;
+    }
+    #tabs button {
+      flex-shrink: 0;
+      width: clamp(125px, 16vw, 216px);
+      border-radius: 11px 11px 0 0;
+    }
+    #tabs button.on {
+      box-shadow: inset 0 2px #84dbbb;
+    }
+    #tabs button.on.group1 {
+      box-shadow: inset 0 3px #68b7ff;
+    }
+    #tabs button.on.group2 {
+      box-shadow: inset 0 3px #ca97f4;
+    }
+    #tabs button.on.group3 {
+      box-shadow: inset 0 3px #efbb6c;
+    }
+    #handle {
+      flex: 1;
+      align-self: stretch;
+      min-width: 52px;
+    }
+    #win {
+      display: flex;
+      align-self: stretch;
+      margin-left: 4px;
+      flex: none;
+    }
+    #win button {
+      height: 100%;
+      width: 46px;
+      border-radius: 0;
+      color: inherit;
+    }
+    #win svg {
+      width: 16px;
+      height: 16px;
+      stroke-width: 1.55;
+    }
+    #win button:last-child:hover {
+      background: #c42b3b;
+      color: white;
+    }
+    #notice {
+      right: 148px;
+    }
+    @media (max-width: 860px) {
+      #brand span,
+      #undo {
+        display: none;
+      }
+      #brand {
+        padding-right: 3px;
+      }
+      #win button {
+        width: 37px;
+      }
+      #handle {
+        min-width: 35px;
+      }
+    }
+    @media (max-width: 720px) {
+      #mode {
+        font-size: 0;
+      }
+      #mode:before {
+        content: "◈";
+        font-size: 16px;
+      }
+      #all {
+        max-width: 52px;
+        line-height: 1;
+      }
+    }
+  </style>
   <header>
+    <div id="brand" title="Lumen Browser">
+      <svg viewBox="0 0 64 64" aria-hidden="true">
+        <rect width="64" height="64" rx="15" fill="#0f1e25" />
+        <path fill="#81f3be" d="M7 48 22.64 14h12L19 48Z" />
+        <path fill="#42bfb1" d="M23 48 34.5 23h11L34 48Z" />
+        <path fill="#d2ffe1" d="M38 48 44.9 33h10L48 48Z" /></svg
+      ><span>Lumen</span>
+    </div>
     <span id="mode" hidden>Инкогнито</span><button id="all" hidden>Все вкладки</button>
     <div id="tabs"></div>
-    <button data-c="new" data-i="plus" title="Новая вкладка · Ctrl+T"></button
-    ><button
-      style="margin-left: auto"
-      data-c="undo"
-      data-i="undo"
-      title="Вернуть закрытую вкладку · Ctrl+Shift+T"
-    ></button>
+    <button data-c="new" data-i="plus" title="Новая вкладка · Ctrl+T"></button>
+    <div id="handle"></div>
+    <button id="undo" data-c="undo" data-i="undo" title="Вернуть закрытую вкладку · Ctrl+Shift+T"></button>
+    <div id="win">
+      <button data-c="minimize" title="Свернуть" data-i="minus"></button>
+      <button data-c="maximize" id="max" title="Развернуть" data-i="maximize"></button>
+      <button data-c="quit" title="Закрыть окно" data-i="x"></button>
+    </div>
   </header>
   <nav>
     <button data-c="back" data-i="back" title="Назад · Alt+←"></button
@@ -546,7 +654,7 @@
   </nav>
   <aside hidden>
     <label for="delay">Выгружать через</label
-    ><select id="delay" title="Если загружено больше трёх страниц, выгрузка возможна уже через 10 секунд">
+    ><select id="delay" title="Настройка лимита страниц находится в меню Lumen">
       <option value="30">30 секунд</option>
       <option value="120">2 минуты</option>
       <option value="600">10 минут</option>
@@ -574,6 +682,20 @@
       <h2>Настройки</h2>
       <p class="desc">Lumen <span id="version"></span> · Windows</p>
       <h3>Окно и вкладки</h3>
+      <div class="pref">
+        <span
+          >Целевое число загруженных страниц<small
+            >Сверх лимита сначала выгружаются самые старые фоновые вкладки после 10 секунд бездействия.
+            Защищённые остаются в памяти. Общий таймер действует отдельно.</small
+          ></span
+        ><select id="limit">
+          <option value="1">1</option>
+          <option value="3">3</option>
+          <option value="6">6</option>
+          <option value="10">10</option>
+          <option value="0">Только таймер</option>
+        </select>
+      </div>
       <div class="pref"><span>Светлая тема интерфейса</span><button data-c="theme" id="light"></button></div>
       <div class="pref">
         <span>Группа текущей вкладки</span
@@ -697,10 +819,11 @@
     </svg>
     <section>
       <h1>
-        <svg viewBox="0 0 60 60">
-          <path fill="#8de5bf" d="M5 46 25 8h13L18 46z" />
-          <path fill="#5cafaa" d="M23 46 38 18h13L36 46z" />
-          <path fill="#cbf7df" d="M41 46l8-15h10l-8 15z" /></svg
+        <svg viewBox="0 0 64 64" aria-hidden="true">
+          <rect width="64" height="64" rx="15" fill="#0f1e25" />
+          <path fill="#81f3be" d="M7 48 22.64 14h12L19 48Z" />
+          <path fill="#42bfb1" d="M23 48 34.5 23h11L34 48Z" />
+          <path fill="#d2ffe1" d="M38 48 44.9 33h10L48 48Z" /></svg
         >Lumen
       </h1>
       <form id="search">
@@ -726,6 +849,9 @@
     const $ = (s) => document.querySelector(s),
       send = (s) => window.ipc.postMessage(s);
     const paths = {
+      minus: "M4 12h16",
+      maximize: "M5 5h14v14H5Z",
+      restore: "M5 8h11v11H5ZM8 8V5h11v11h-3",
       menu: "M4 6h16M4 12h16M4 18h16",
       down: "M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4",
       plus: "M12 5v14M5 12h14",
@@ -772,6 +898,36 @@
       let b = e.target.closest("[data-c]");
       if (b) send(b.dataset.c);
     });
+    function setMaximized(value) {
+      const b = $("#max");
+      b.title = value ? "Восстановить" : "Развернуть";
+      b.replaceChildren(icon(value ? "restore" : "maximize"));
+    }
+    const header = $("header");
+    let start = null;
+    header.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0 || e.target.closest("button, #tabs")) return;
+      start = [e.screenX, e.screenY];
+      header.setPointerCapture(e.pointerId);
+    });
+    header.addEventListener("pointermove", (e) => {
+      if (start && e.buttons & 1 && Math.hypot(e.screenX - start[0], e.screenY - start[1]) >= 3) {
+        start = null;
+        header.releasePointerCapture(e.pointerId);
+        send("drag");
+      }
+    });
+    header.onlostpointercapture = () => (start = null);
+    header.ondblclick = (e) => {
+      if (!e.target.closest("button, #tabs")) send("maximize");
+    };
+    $("#tabs").addEventListener(
+      "wheel",
+      (e) => {
+        if (e.deltaY) e.preventDefault();
+      },
+      { passive: false },
+    );
     const addr = $("#url");
     let state, timer;
     function focusUrl() {
@@ -861,7 +1017,11 @@
     window.addEventListener("keydown", (e) => {
       if (e.key === "Escape" && state?.menu) send("menu");
     });
+    $("#limit").onchange = (e) => send("limit:" + e.target.value);
     function dashboard(s) {
+      setMaximized(s.maximized);
+      $("#limit").value = s.limit;
+      $("#limit").disabled = !s.delay;
       document.documentElement.classList.toggle("light", s.light);
       $("#mode").hidden = !s.private;
       $("#desk").hidden = !s.menu;
