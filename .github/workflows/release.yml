@@ -29,16 +29,21 @@ jobs:
           if ($LASTEXITCODE) { throw 'Discard guard failed' }
           cargo test --locked --release
           if ($LASTEXITCODE) { throw 'Tests failed' }
-          cargo build --locked --release
-          if ($LASTEXITCODE) { throw 'Build failed' }
-          Copy-Item target/release/lumen.exe Lumen-Browser.exe
-          $hash = (Get-FileHash Lumen-Browser.exe -Algorithm SHA256).Hash.ToLowerInvariant()
-          "$hash  Lumen-Browser.exe" | Set-Content SHA256SUMS.txt -Encoding ascii
-      - name: Attest the Windows executable
+          ./installer/build.ps1
+          if ($LASTEXITCODE) { throw 'Installer build failed' }
+          $assets = @('Lumen-Browser.exe', 'Lumen-Setup.exe', 'Lumen.ico')
+          $assets | ForEach-Object {
+            Copy-Item "target/setup/$_" $_
+            $hash = (Get-FileHash $_ -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$hash  $_"
+          } | Set-Content SHA256SUMS.txt -Encoding ascii
+      - name: Attest the Windows executables
         uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a
         with:
-          subject-path: Lumen-Browser.exe
+          subject-path: |
+            Lumen-Browser.exe
+            Lumen-Setup.exe
       - name: Publish the attested binary
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$env:GITHUB_REF_NAME" Lumen-Browser.exe SHA256SUMS.txt THIRD_PARTY_NOTICES.txt --verify-tag --title "Lumen Browser $env:GITHUB_REF_NAME · Windows x64" --notes-file RELEASE.md
+        run: gh release create "$env:GITHUB_REF_NAME" Lumen-Setup.exe Lumen-Browser.exe Lumen.ico SHA256SUMS.txt THIRD_PARTY_NOTICES.txt --verify-tag --title "Lumen Browser $env:GITHUB_REF_NAME · Windows x64" --notes-file RELEASE.md

@@ -882,6 +882,19 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     });
 }
 fn main() {
+    // Installer probe: do not open a window, access a profile or contact the network.
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|arg| arg == "--check-runtime")
+    {
+        let available = wry::webview_version().is_ok_and(|v| {
+            v.split('.')
+                .next()
+                .and_then(|major| major.parse::<u32>().ok())
+                .is_some_and(|major| major > 0)
+        });
+        std::process::exit(if available { 0 } else { 20 });
+    }
     if let Err(e) = run() {
         use windows::{
             Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MessageBoxW},

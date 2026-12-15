@@ -10,7 +10,11 @@
 
 ## Запуск
 
-В разделе Releases скачайте `Lumen-Browser.exe`, проверьте его и откройте двойным щелчком. Если на компьютере нет [WebView2 Evergreen Runtime](https://developer.microsoft.com/microsoft-edge/webview2/), установите его с сайта Microsoft. Команды для обычного запуска не нужны.
+Скачайте [Lumen-Setup.exe](https://github.com/stepashcatv-png/Lumen-Browser/releases/latest/download/Lumen-Setup.exe), закройте Lumen и запустите установщик двойным щелчком. Поддерживаются Windows 10 x64 (1809 и новее) и Windows 11 x64. Приложение установится в `%LOCALAPPDATA%\Programs\Lumen Browser` для текущего пользователя. Ярлык в меню «Пуск» создаётся всегда, на рабочем столе — по выбору. Установщик не меняет браузер по умолчанию.
+
+Если [WebView2 Evergreen Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) отсутствует, для его установки понадобится Интернет. Встроенный загрузчик Microsoft проверяется по цифровой подписи при сборке. Сам движок Microsoft в дистрибутив не входит. Отдельно ставить Visual C++ Redistributable для релизной сборки Lumen не требуется.
+
+Для обновления или восстановления повторно запустите установщик. Удаление через «Установленные приложения» сохраняет профиль и системный WebView2. Вариант без установки — `Lumen-Browser.exe`, ему нужен уже установленный WebView2.
 
 ## Верхняя панель
 
@@ -46,16 +50,20 @@ WebView2 использует отдельные процессы для инт�
 Скачайте `SHA256SUMS.txt` и исполняемый файл из одного релиза. Сравните контрольную сумму с результатом этой команды в PowerShell.
 
 ```powershell
-Get-FileHash .\Lumen-Browser.exe -Algorithm SHA256
+Get-FileHash .\Lumen-Setup.exe -Algorithm SHA256
 ```
 
 Для дополнительной проверки происхождения файла используйте [GitHub CLI](https://cli.github.com/) с поддержкой [аттестаций GitHub](https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/use-artifact-attestations).
 
 ```powershell
-gh attestation verify .\Lumen-Browser.exe --repo stepashcatv-png/Lumen-Browser --signer-workflow stepashcatv-png/Lumen-Browser/.github/workflows/release.yml
+gh attestation verify .\Lumen-Setup.exe --repo stepashcatv-png/Lumen-Browser --signer-workflow stepashcatv-png/Lumen-Browser/.github/workflows/release.yml
 ```
 
 Проверьте имя репозитория и тег. При несовпадении суммы или ошибке проверки не запускайте файл. Аттестация GitHub и сертификат Windows Authenticode выполняют разные задачи. У этой версии нет подписи Authenticode.
+
+## Сборка установщика
+
+Для релизных файлов нужен Inno Setup 6.7 с русским языковым файлом. Запустите из корня репозитория в PowerShell 7 `./installer/build.ps1`. При нестандартном пути укажите `-Iscc <путь к ISCC.exe>`. Скрипт собирает браузер со статической средой выполнения и установщик в `target\setup`. Параметр `-TestInstall` создаёт отдельную тестовую сборку установщика с другим идентификатором.
 
 ## Сборка из исходников
 
@@ -79,4 +87,4 @@ cargo build --locked --release
 
 Исходный код приложения доступен по [лицензии MIT](LICENSE). Системный движок Microsoft WebView2 поставляется отдельно на условиях Microsoft. Это самостоятельная разработка, исходники Aurora в неё не включены.
 
-Для версии 0.3.2 опубликованы [лицензии компонентов Windows](THIRD_PARTY_NOTICES.txt). В разделе Releases приложен файл `sbom.json` в формате SPDX. Он содержит граф зависимостей репозитория по данным GitHub, включая пакеты для других платформ и сборки.
+Для версии 0.4.0 опубликованы [лицензии компонентов Windows](THIRD_PARTY_NOTICES.txt). В разделе Releases приложен файл `sbom.json` в формате SPDX. Он содержит граф зависимостей репозитория по данным GitHub, включая пакеты для других платформ и сборки.

@@ -1,12 +1,11 @@
-## Lumen Browser 0.3.2 · Windows x64
+## Lumen Browser 0.4.0 · Windows x64
 
-Скачайте **Lumen-Browser.exe**. Закройте предыдущую версию перед запуском. Для работы требуется [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/).
+**Скачайте Lumen-Setup.exe** и закройте все окна Lumen перед установкой. Установщик на русском языке создаёт ярлык в меню «Пуск» и, по выбору, на рабочем столе. Если WebView2 отсутствует, потребуется Интернет для его установки через загрузчик Microsoft.
 
-- При сворачивании окна Lumen скрывает поверхности WebView2 и запрашивает пониженный расход памяти. В режиме «Эко» такой запрос получает и активная вкладка.
-- Для ручной выгрузки нажмите на лист и выберите «Выгрузить эту». Автоматическую выгрузку через 30 секунд после сворачивания можно включить в настройках. При возврате нажмите «Загрузить снова».
-- Состояние страницы после выгрузки может потеряться. Для важных вкладок выберите «Оставить в памяти».
-- [Проверка нагрузки при сворачивании](https://github.com/stepashcatv-png/Lumen-Browser/blob/v0.3.2/TESTING.md).
+- Обновление и удаление сохраняют профиль. Удалить приложение можно в настройках Windows.
+- Visual C++ Runtime встроен в релизную сборку.
+- Lumen-Browser.exe запускается без установки при наличии WebView2.
 
-[Как проверить файл](https://github.com/stepashcatv-png/Lumen-Browser#проверка-сборки) · [Конфиденциальность](https://github.com/stepashcatv-png/Lumen-Browser/blob/v0.3.2/PRIVACY.md)
+[Проверка файлов](https://github.com/stepashcatv-png/Lumen-Browser/tree/v0.4.0#проверка-сборки) · [Результаты тестов](https://github.com/stepashcatv-png/Lumen-Browser/blob/v0.4.0/TESTING.md)
 
-Экспериментальная версия без подписи Windows Authenticode. Независимый аудит не проводился. Не отключайте защиту Windows.
+Экспериментальная версия без подписи Windows Authenticode. Не отключайте защиту Windows.
